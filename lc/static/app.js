@@ -37,6 +37,50 @@ function difficultyBadge(diff) {
   return `<span class="badge difficulty-${esc(diff)}">${esc(diff)}</span>`;
 }
 
+function fmtArgs(args) {
+  return (Array.isArray(args) ? args : [])
+    .map((x) => { try { return JSON.stringify(x); } catch { return String(x); } })
+    .join(", ");
+}
+
+function isClassInput(inp) {
+  return !!inp && Array.isArray(inp.operations);
+}
+
+/** Render an operation sequence as a table. `actual`/`failedAt` enable
+ * per-operation comparison display (first mismatch highlighted). */
+function operationsTableHtml(ops, args, expected, actual, failedAt, opts = {}) {
+  const cap = opts.cap || 200;
+  const n = Math.min(ops.length, cap);
+  let html = `<div class="ops-scroll"><table class="ops-table"><thead><tr>
+    <th>#</th><th>operation</th><th>${opts.showActual ? "expected" : "output"}</th>
+    ${opts.showActual ? "<th>actual</th>" : ""}
+  </tr></thead><tbody>`;
+  for (let i = 0; i < n; i++) {
+    const op = ops[i];
+    const a = args && args[i] !== undefined ? args[i] : [];
+    let rowCls = "";
+    let icon = "";
+    if (opts.showActual) {
+      if (failedAt === i) { rowCls = ' class="op-fail"'; icon = "✗ "; }
+      else if (failedAt !== i && failedAt !== null && failedAt !== undefined && i < failedAt) icon = "✓ ";
+      else if (failedAt === null || failedAt === undefined) icon = "✓ ";
+    }
+    html += `<tr${rowCls}><td class="muted">${i} ${icon}</td>` +
+      `<td><code>${esc(String(op))}</code>(${esc(fmtArgs(a))})</td>` +
+      `<td><code>${esc(fmtJson(expected ? expected[i] : undefined))}</code></td>` +
+      (opts.showActual
+        ? `<td><code>${esc(actual ? fmtJson(actual[i]) : "—")}</code></td>`
+        : "") +
+      `</tr>`;
+  }
+  html += "</tbody></table></div>";
+  if (ops.length > n) {
+    html += `<p class="muted">… showing first ${n} of ${ops.length} operations</p>`;
+  }
+  return html;
+}
+
 /* ------------------------------ theme ------------------------------ */
 
 function currentCmTheme() {
@@ -216,6 +260,18 @@ async function showProblem(id) {
   $("#notes-status").textContent = "";
   fetchSubmissions();
 
+  const adhocPanel = $("#adhoc-panel");
+  if (problem.kind === "class") {
+    adhocPanel.hidden = false;
+    $("#adhoc-input").value = JSON.stringify(
+      { operations: [problem.entry_point], arguments: [[]] }, null, 1
+    );
+    $("#adhoc-output").innerHTML = "";
+    $("#adhoc-status").textContent = "";
+  } else {
+    adhocPanel.hidden = true;
+  }
+
   if (!problemEditor) {
     problemEditor = CodeMirror($("#problem-editor"), editorOptions({
       "Cmd-S": () => saveSolution(),
@@ -247,10 +303,22 @@ async function showProblem(id) {
 }
 
 function renderStatement(problem, state) {
+  const isClass = problem.kind === "class";
   let html = `<h2>${esc(problem.title)}</h2>`;
   html += `<div class="badges">${difficultyBadge(problem.difficulty)}` +
+    (isClass ? `<span class="badge">class · design</span>` : "") +
     problem.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join("") + `</div>`;
   html += `<div class="statement-md">${marked.parse(problem.statement || "")}</div>`;
+
+  if (isClass && problem.methods && problem.methods.length) {
+    html += `<h3>Interface</h3><div class="class-specs">`;
+    for (const m of problem.methods) {
+      html += `<div class="method-row"><code>${esc(m.signature || m.name)}</code>` +
+        (m.description ? `<div class="muted method-desc">${esc(m.description)}</div>` : "") +
+        `</div>`;
+    }
+    html += `</div>`;
+  }
 
   if (problem.constraints) {
     html += `<h3>Constraints</h3><pre class="constraints">${esc(problem.constraints)}</pre>`;
@@ -261,6 +329,13 @@ function renderStatement(problem, state) {
     html += `<p class="muted">No example test cases.</p>`;
   }
   problem.examples.forEach((tc, i) => {
+    if (isClass && isClassInput(tc.input)) {
+      html += `<div class="example-card">
+        <div><strong>Example ${i + 1}</strong>${tc.explanation ? ` — <span class="muted">${esc(tc.explanation)}</span>` : ""}</div>
+        ${operationsTableHtml(tc.input.operations, tc.input.arguments, tc.output, null, null, { cap: 30 })}
+      </div>`;
+      return;
+    }
     html += `<div class="example-card">
       <div><span class="muted">Input:</span> <code>${esc(fmtJson(tc.input))}</code></div>
       <div><span class="muted">Output:</span> <code>${esc(fmtJson(tc.output))}</code></div>
@@ -319,11 +394,23 @@ function renderReport(report) {
         ${r.runtime_ms != null ? `<span class="muted">${r.runtime_ms} ms</span>` : ""}
       </div>`;
     if (r.status === "failed") {
-      html += `<div class="result-detail">
-        <div><span class="muted">input</span><pre>${esc(fmtJson(r.input))}</pre></div>
-        <div><span class="muted">expected</span><pre>${esc(fmtJson(r.expected))}</pre></div>
-        <div><span class="muted">actual</span><pre>${esc(r.actual_repr != null ? r.actual_repr : fmtJson(r.actual))}</pre></div>
-      </div>`;
+      if (isClassInput(r.input)) {
+        const ops = r.input.operations || [];
+        const args = r.input.arguments || [];
+        const fi = r.failed_at;
+        html += `<div class="result-detail">
+          <div>${fi != null && fi < ops.length
+            ? `First difference at operation <strong>#${fi}</strong>: <code>${esc(String(ops[fi]))}</code>(${esc(fmtArgs(args[fi]))})`
+            : `Output sequence differs`}</div>
+          ${operationsTableHtml(ops, args, r.expected, r.actual, fi, { showActual: true })}
+        </div>`;
+      } else {
+        html += `<div class="result-detail">
+          <div><span class="muted">input</span><pre>${esc(fmtJson(r.input))}</pre></div>
+          <div><span class="muted">expected</span><pre>${esc(fmtJson(r.expected))}</pre></div>
+          <div><span class="muted">actual</span><pre>${esc(r.actual_repr != null ? r.actual_repr : fmtJson(r.actual))}</pre></div>
+        </div>`;
+      }
     }
     if (r.error) {
       html += `<div class="result-detail"><pre class="traceback">${esc(r.error)}</pre></div>`;
@@ -440,11 +527,18 @@ function renderSubmissions() {
           ${t.runtime_ms != null ? `<span class="muted">${t.runtime_ms} ms</span>` : ""}
         </div>`;
       if (t.status === "failed") {
-        html += `<div class="result-detail">
-          <div><span class="muted">input</span><pre>${esc(fmtJson(t.input))}</pre></div>
-          <div><span class="muted">expected</span><pre>${esc(fmtJson(t.expected))}</pre></div>
-          <div><span class="muted">actual</span><pre>${esc(t.actual_repr != null ? t.actual_repr : fmtJson(t.actual))}</pre></div>
-        </div>`;
+        if (isClassInput(t.input)) {
+          html += `<div class="result-detail">${operationsTableHtml(
+            t.input.operations || [], t.input.arguments || [],
+            t.expected, t.actual, t.failed_at, { showActual: true, cap: 100 }
+          )}</div>`;
+        } else {
+          html += `<div class="result-detail">
+            <div><span class="muted">input</span><pre>${esc(fmtJson(t.input))}</pre></div>
+            <div><span class="muted">expected</span><pre>${esc(fmtJson(t.expected))}</pre></div>
+            <div><span class="muted">actual</span><pre>${esc(t.actual_repr != null ? t.actual_repr : fmtJson(t.actual))}</pre></div>
+          </div>`;
+        }
       } else if (t.error) {
         html += `<div class="result-detail"><pre class="traceback">${esc(t.error)}</pre></div>`;
       }
@@ -458,6 +552,70 @@ function renderSubmissions() {
 }
 
 let notesTimer = null;
+
+async function runAdhoc() {
+  if (!currentDetail || currentDetail.problem.kind !== "class") return;
+  const statusEl = $("#adhoc-status");
+  const outEl = $("#adhoc-output");
+  let payload;
+  try {
+    payload = JSON.parse($("#adhoc-input").value);
+  } catch (e) {
+    statusEl.textContent = "";
+    outEl.innerHTML = `<pre class="traceback">invalid JSON: ${esc(e.message)}</pre>`;
+    return;
+  }
+  if (!Array.isArray(payload.operations) || !Array.isArray(payload.arguments)) {
+    outEl.innerHTML = `<pre class="traceback">expected {"operations": [...], "arguments": [[...], ...]}</pre>`;
+    return;
+  }
+  const btn = $("#btn-adhoc");
+  btn.disabled = true;
+  statusEl.textContent = "running…";
+  outEl.innerHTML = "";
+  try {
+    const res = await api(
+      `/api/problems/${encodeURIComponent(currentDetail.problem.id)}/adhoc`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          code: problemEditor.getValue(),
+          operations: payload.operations,
+          arguments: payload.arguments,
+        }),
+      }
+    );
+    renderAdhocOutput(res, payload);
+    statusEl.textContent = res.ok ? "done" : "error";
+  } catch (err) {
+    outEl.innerHTML = `<pre class="traceback">${esc(err.message)}</pre>`;
+    statusEl.textContent = "error";
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function renderAdhocOutput(res, payload) {
+  const el = $("#adhoc-output");
+  if (res.fatal || !res.ok) {
+    let html = `<pre class="traceback">${esc(res.fatal || res.error || res.status || "failed")}</pre>`;
+    if (res.op_index != null) {
+      html += `<p class="muted">stopped at operation #${res.op_index}</p>`;
+    }
+    if (res.traceback) html += `<pre class="traceback">${esc(res.traceback)}</pre>`;
+    el.innerHTML = html;
+    return;
+  }
+  const outs = Array.isArray(res.result) ? res.result : [];
+  let html = `<div class="ops-scroll"><table class="ops-table"><thead><tr><th>#</th><th>operation</th><th>output</th></tr></thead><tbody>`;
+  payload.operations.forEach((op, i) => {
+    html += `<tr><td class="muted">${i}</td>` +
+      `<td><code>${esc(String(op))}</code>(${esc(fmtArgs(payload.arguments[i] || []))})</td>` +
+      `<td><code>${esc(fmtJson(outs[i]))}</code></td></tr>`;
+  });
+  html += "</tbody></table></div>";
+  el.innerHTML = html;
+}
 
 async function saveNotes() {
   if (!currentDetail) return;
@@ -545,6 +703,26 @@ function testRowHtml(phase, tc, index) {
   </div>`;
 }
 
+function methodRowHtml(m) {
+  return `<div class="tc-row method-data-row">
+    <div class="tc-fields">
+      <div>
+        <label>name</label>
+        <input class="m-name" type="text" value="${esc(m.name ?? "")}">
+      </div>
+      <div>
+        <label>signature</label>
+        <input class="m-signature" type="text" value="${esc(m.signature ?? "")}">
+      </div>
+      <div class="tc-explanation-field">
+        <label>description</label>
+        <input class="m-description" type="text" value="${esc(m.description ?? "")}">
+      </div>
+    </div>
+    <button class="btn ghost m-remove" title="remove method" type="button">✕</button>
+  </div>`;
+}
+
 function renderAuthorForm() {
   const p = authorProblem;
   const root = $("#author-root");
@@ -576,6 +754,13 @@ function renderAuthorForm() {
         </select>
       </div>
       <div class="field">
+        <label>kind</label>
+        <select id="author-kind">
+          <option value="function"${p.kind === "class" ? "" : " selected"}>function</option>
+          <option value="class"${p.kind === "class" ? " selected" : ""}>class (design)</option>
+        </select>
+      </div>
+      <div class="field">
         <label>tags (comma-separated)</label>
         <input id="author-tags" type="text" value="${esc(p.tags.join(", "))}">
       </div>
@@ -588,7 +773,7 @@ function renderAuthorForm() {
         <textarea id="author-constraints" rows="3" spellcheck="false">${esc(p.constraints)}</textarea>
       </div>
       <div class="field">
-        <label>entry point (function name)</label>
+        <label id="author-entry-label">entry point (function name)</label>
         <input id="author-entry" type="text" value="${esc(p.entry_point)}">
       </div>
       <div class="field">
@@ -603,22 +788,41 @@ function renderAuthorForm() {
         <label>template (starter code — must define the entry point)</label>
         <div class="author-cm" id="author-template-cm"></div>
       </div>
+      <div class="field full" id="author-methods-field"${p.kind === "class" ? "" : " hidden"}>
+        <fieldset class="tests">
+          <legend>Methods (UI documentation — include a constructor row using the class name if you like)</legend>
+          <div id="tc-methods">
+            ${(p.methods || []).map((m) => methodRowHtml(m)).join("")}
+          </div>
+          <button class="btn ghost" id="add-method" type="button">+ Add method</button>
+        </fieldset>
+      </div>
       <div class="field full">
         <fieldset class="tests">
           <legend>Examples (visible; run by "Run")</legend>
+          <p class="muted tc-hint"${p.kind === "class" ? "" : " hidden"}>
+            class kind — input: {"operations": ["ClassName", "method", …], "arguments": [[…], …]},
+            output: a parallel list (null for constructor/void calls). Generator
+            performance tests: use JSON mode.
+          </p>
           <div id="tc-examples">
             ${p.examples.map((tc, i) => testRowHtml("examples", tc, i)).join("")}
           </div>
-          <button class="btn ghost" id="add-example">+ Add example</button>
+          <button class="btn ghost" id="add-example" type="button">+ Add example</button>
         </fieldset>
       </div>
       <div class="field full">
         <fieldset class="tests">
           <legend>Hidden tests (run on "Submit" only)</legend>
+          <p class="muted tc-hint"${p.kind === "class" ? "" : " hidden"}>
+            class kind — input: {"operations": ["ClassName", "method", …], "arguments": [[…], …]},
+            output: a parallel list (null for constructor/void calls). Generator
+            performance tests: use JSON mode.
+          </p>
           <div id="tc-hidden">
             ${p.hidden_tests.map((tc, i) => testRowHtml("hidden", tc, i)).join("")}
           </div>
-          <button class="btn ghost" id="add-hidden">+ Add hidden test</button>
+          <button class="btn ghost" id="add-hidden" type="button">+ Add hidden test</button>
         </fieldset>
       </div>
       <div class="field full">
@@ -680,6 +884,15 @@ function renderAuthorForm() {
   $("#add-hidden").onclick = () => addTestRow("hidden");
   wireTestRowButtons();
 
+  // method rows + kind-dependent UI
+  $("#add-method").onclick = () => {
+    $("#tc-methods").insertAdjacentHTML("beforeend", methodRowHtml({}));
+    wireMethodButtons();
+  };
+  wireMethodButtons();
+  $("#author-kind").onchange = applyAuthorKind;
+  applyAuthorKind();
+
   $("#author-save").onclick = saveAuthorProblem;
   $("#author-validate").onclick = () => authorCheck("/api/validate", "Validation passed — no errors.");
   $("#author-verify").onclick = () => authorCheck("/api/verify", "Reference solution passes all test cases.");
@@ -708,6 +921,20 @@ function wireTestRowButtons() {
   $$(".tc-remove").forEach((btn) => {
     btn.onclick = () => btn.closest(".tc-row").remove();
   });
+}
+
+function wireMethodButtons() {
+  $$(".m-remove").forEach((btn) => {
+    btn.onclick = () => btn.closest(".tc-row").remove();
+  });
+}
+
+function applyAuthorKind() {
+  const isClass = $("#author-kind").value === "class";
+  $("#author-entry-label").textContent = isClass
+    ? "entry point (class name)" : "entry point (function name)";
+  $("#author-methods-field").hidden = !isClass;
+  $$(".tc-hint").forEach((el) => { el.hidden = !isClass; });
 }
 
 function addTestRow(phase) {
@@ -812,9 +1039,11 @@ function collectAuthorProblem() {
     (phase === "examples" ? examples : hidden).push(tc);
   }
 
-  return {
+  const kind = $("#author-kind").value;
+  const problem = {
     id: $("#author-id").value.trim(),
     title: $("#author-title").value.trim(),
+    kind,
     difficulty: $("#author-difficulty").value,
     tags: $("#author-tags").value.split(",").map((s) => s.trim()).filter(Boolean),
     statement: $("#author-statement").value,
@@ -831,6 +1060,14 @@ function collectAuthorProblem() {
       memory_mb: $("#author-memory").value.trim() === "" ? null : parseInt($("#author-memory").value, 10),
     },
   };
+  if (kind === "class") {
+    problem.methods = $$("#tc-methods .tc-row").map((row) => ({
+      name: $(".m-name", row).value.trim(),
+      signature: $(".m-signature", row).value.trim(),
+      description: $(".m-description", row).value.trim(),
+    })).filter((m) => m.name);
+  }
+  return problem;
 }
 
 function showAuthorMessages(errors, valid, note) {
@@ -912,5 +1149,6 @@ $("#btn-clear-subs").onclick = async () => {
     alert(`Could not clear submissions: ${err.message}`);
   }
 };
+$("#btn-adhoc").onclick = runAdhoc;
 
 route();

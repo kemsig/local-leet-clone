@@ -104,6 +104,10 @@ class TestResult:
     stdout: str | None = None
     error: str | None = None
     traceback: str | None = None
+    #: class-kind: index of the first operation whose output mismatched
+    failed_at: int | None = None
+    #: class-kind: operation index where a harness-side error/TLE occurred
+    op_index: int | None = None
 
     @property
     def passed(self) -> bool:
@@ -123,6 +127,8 @@ class TestResult:
             "stdout": self.stdout,
             "error": self.error,
             "traceback": self.traceback,
+            "failed_at": self.failed_at,
+            "op_index": self.op_index,
         }
 
 
@@ -171,12 +177,14 @@ def run_tests(
     memory_mb: int | None = None,
     wall_extra: float = 15.0,
     executor: str | None = None,
+    kind: str = "function",
 ) -> RunReport:
     """Run ``solution_src`` against every spec in one harness subprocess.
 
     Each test gets ``time_seconds`` (SIGALRM inside the harness); the whole
     subprocess gets a generous wall-clock backstop on top. ``executor`` is
     "subprocess" (default) or "docker"; falls back to ``LC_EXECUTOR``.
+    ``kind`` is "function" or "class" (operation-sequence execution).
     """
     if not specs:
         return RunReport(results=[])
@@ -204,6 +212,7 @@ def run_tests(
         "test_cases": [{"input": spec.input} for spec in specs],
         "time_seconds": time_seconds,
         "memory_mb": memory_mb,
+        "kind": kind,
     }
     wall = time_seconds * len(specs) + wall_extra
     start = time.perf_counter()
@@ -253,8 +262,26 @@ def run_tests(
     for spec, raw in zip(specs, response.get("results", [])):
         status = raw.get("status", "error")
         actual = raw.get("result")
+        failed_at: int | None = None
         if status == "ok":
-            status = "passed" if json_equal(actual, spec.output) else "failed"
+            if kind == "class":
+                captured = actual if isinstance(actual, list) else []
+                if spec.output is None:
+                    # generator/performance-only test: no expected output
+                    status = "passed"
+                else:
+                    expected = spec.output if isinstance(spec.output, list) else []
+                    n = min(len(captured), len(expected))
+                    for i in range(n):
+                        if not json_equal(captured[i], expected[i]):
+                            failed_at = i
+                            break
+                    if failed_at is None and len(captured) != len(expected):
+                        failed_at = n
+                    status = "failed" if failed_at is not None else "passed"
+                actual = captured
+            else:
+                status = "passed" if json_equal(actual, spec.output) else "failed"
         else:
             actual = None
         results.append(
@@ -267,6 +294,8 @@ def run_tests(
                 stdout=raw.get("stdout"),
                 error=raw.get("error"),
                 traceback=raw.get("traceback"),
+                failed_at=failed_at,
+                op_index=raw.get("op_index"),
             )
         )
     return RunReport(results=results, total_ms=total_ms)
@@ -296,11 +325,16 @@ def run_once(
     time_seconds: float = 5.0,
     memory_mb: int | None = None,
     executor: str | None = None,
+    kind: str = "function",
 ) -> dict[str, Any]:
-    """Single ad-hoc call (used by ``lc expect``): no expected value, just the result.
+    """Single ad-hoc call (used by ``lc expect`` and the UI's operation tester).
+
+    For ``kind="class"``, ``input_kwargs`` is
+    ``{"operations": [...], "arguments": [[...], ...]}`` and ``result`` is the
+    list of captured operation outputs. No expected value — just the result.
 
     Returns {"ok": bool, "result"|"result_repr", "stdout", "error", "traceback",
-    "runtime_ms", "fatal", "fatal_traceback"}.
+    "runtime_ms", "op_index", "fatal", "fatal_traceback"}.
     """
     spec = TestSpec("example", 1, input_kwargs, None)
     report = run_tests(
@@ -310,6 +344,7 @@ def run_once(
         time_seconds=time_seconds,
         memory_mb=memory_mb,
         executor=executor,
+        kind=kind,
     )
     if report.fatal:
         return {
@@ -327,5 +362,6 @@ def run_once(
         "error": raw.error,
         "traceback": raw.traceback,
         "runtime_ms": raw.runtime_ms,
+        "op_index": raw.op_index,
     }
     return payload

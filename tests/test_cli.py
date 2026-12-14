@@ -6,6 +6,8 @@ import pytest
 
 from lc.cli import main
 
+from conftest import CLASS_PROBLEM, COUNTER_SOLVED
+
 TWO_SUM_SOLVED = """\
 def twoSum(nums, target):
     seen = {}
@@ -236,3 +238,49 @@ def test_schema_command(capsys):
     out = capsys.readouterr().out
     assert "two-sum" in out  # sample problem included
     assert "entry_point" in out
+    assert "recent-counter" in out  # class sample included
+
+
+# ------------------------------------------------------------- class mode
+
+
+def test_new_class_scaffold(tmp_path, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert main(["new", "my-design", "--kind", "class", "--class-name", "MyDesign"]) == 0
+    data = json.loads((tmp_path / "my-design.json").read_text())
+    assert data["kind"] == "class"
+    assert data["entry_point"] == "MyDesign"
+    assert "class MyDesign:" in data["template"]
+    # the scaffold validates as-is
+    assert main(["validate", "my-design.json"]) == 0
+
+
+def test_new_class_bad_name(tmp_path, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert main(["new", "x", "--kind", "class", "--class-name", "bad name"]) == 1
+    assert "identifier" in capsys.readouterr().err
+
+
+def test_expect_class_autodetect(tmp_path, capsys):
+    sol = tmp_path / "counter.py"
+    sol.write_text(COUNTER_SOLVED, "utf-8")
+    assert main([
+        "expect", "--solution", str(sol), "--entry", "Counter",
+        "--input", '{"operations": ["Counter", "add", "add", "get"],'
+                   ' "arguments": [[], [5], [3], []]}',
+    ]) == 0
+    assert json.loads(capsys.readouterr().out) == [None, None, None, 8]
+
+
+def test_solve_class_problem(tmp_path, capsys):
+    data_dir = str(tmp_path / "data")
+    path = tmp_path / "cp.json"
+    path.write_text(json.dumps(CLASS_PROBLEM), "utf-8")
+    assert main(["import", str(path), "--data-dir", data_dir]) == 0
+    capsys.readouterr()
+
+    sol = tmp_path / "sol.py"
+    sol.write_text(COUNTER_SOLVED, "utf-8")
+    assert main(["solve", "counter-design", "--code", str(sol), "--data-dir", data_dir]) == 0
+    out = capsys.readouterr().out
+    assert "Accepted" in out and "2/2" in out

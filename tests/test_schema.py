@@ -3,7 +3,9 @@
 import pytest
 from pydantic import ValidationError
 
-from lc.schema import SAMPLE_PROBLEM, Problem, scaffold_problem
+from lc.schema import CLASS_SAMPLE_PROBLEM, SAMPLE_PROBLEM, Problem, scaffold_problem
+
+from conftest import CLASS_PROBLEM
 
 
 def test_sample_problem_parses():
@@ -51,3 +53,36 @@ def test_scaffold_is_valid():
     assert p.id == "my-thing"
     assert p.entry_point == "solve"
     assert "def solve(" in p.template
+
+
+def test_kind_defaults_to_function():
+    # existing problems have no "kind" field and must keep working
+    p = Problem.model_validate(SAMPLE_PROBLEM)
+    assert p.kind == "function"
+
+
+def test_class_problem_parses():
+    p = Problem.model_validate(CLASS_PROBLEM)
+    assert p.kind == "class"
+    assert p.entry_point == "Counter"
+    assert [m.name for m in p.methods] == ["Counter", "add", "get"]
+
+
+def test_method_name_must_be_identifier():
+    bad = {**CLASS_PROBLEM, "methods": [{"name": "not valid"}]}
+    with pytest.raises(ValidationError):
+        Problem.model_validate(bad)
+
+
+def test_class_sample_valid():
+    p = Problem.model_validate(CLASS_SAMPLE_PROBLEM)
+    assert p.kind == "class"
+
+
+def test_scaffold_class():
+    s = scaffold_problem("x", kind="class", class_name="Foo")
+    assert s["kind"] == "class"
+    assert s["entry_point"] == "Foo"
+    assert "class Foo:" in s["template"]
+    with pytest.raises(ValueError):
+        scaffold_problem("x", kind="class", class_name="bad-name")

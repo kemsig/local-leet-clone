@@ -1,0 +1,688 @@
+{
+  "id": "interval-stream",
+  "title": "Merge Intervals in an Out-of-Order Stream",
+  "kind": "class",
+  "difficulty": "hard",
+  "tags": [
+    "design",
+    "interval",
+    "treap",
+    "stream",
+    "online-algorithms"
+  ],
+  "statement": "Intervals arrive in arbitrary order. Maintain their union as a sorted collection of non-overlapping **closed** intervals.\n\nDesign the class:\n\n- `IntervalStream()` — initializes the object.\n- `add(start, end)` — adds the closed interval `[start, end]`. Returns nothing.\n- `getIntervals()` — returns the current union: the disjoint closed intervals sorted by start, each as `[start, end]`.\n\n**Semantics.** Two closed intervals overlap iff they share at least one point — so intervals that *share an endpoint* merge (`[1, 2]` and `[2, 3]` → `[1, 3]`), but consecutive integer intervals that share no point do not (`[1, 2]` and `[3, 4]` stay separate). Duplicate, nested, and zero-length (`[a, a]`) intervals are all permitted.\n\nEach call sees only the state produced by previous calls — you must answer queries online, with no knowledge of future operations.",
+  "constraints": "- Up to 200,000 total method invocations per test.\n- `-10^9 <= start <= end <= 10^9`.\n- Duplicates, nested intervals, and zero-length intervals are permitted.\n- The total number of intervals returned across all `getIntervals()` calls in a test does not exceed 200,000.\n- Only the Python standard library is guaranteed.\n\nTarget complexity: amortized **O(log N)** per `add`, **O(M)** per `getIntervals` (M = current number of disjoint intervals), O(N) auxiliary space. Re-merging all intervals on every add is O(N² log N) overall and exceeds the time limit on the stress tests.",
+  "entry_point": "IntervalStream",
+  "template": "class IntervalStream:\n\n    def __init__(self):\n        pass\n\n    def add(self, start: int, end: int) -> None:\n        pass\n\n    def getIntervals(self) -> list[list[int]]:\n        pass\n",
+  "methods": [
+    {
+      "name": "IntervalStream",
+      "signature": "IntervalStream()",
+      "description": "Initialize the stream."
+    },
+    {
+      "name": "add",
+      "signature": "add(start: int, end: int) -> None",
+      "description": "Add the closed interval [start, end] (start <= end). Returns nothing."
+    },
+    {
+      "name": "getIntervals",
+      "signature": "getIntervals() -> list[list[int]]",
+      "description": "Return the current union as a sorted list of disjoint closed intervals [[start, end], ...]."
+    }
+  ],
+  "examples": [
+    {
+      "input": {
+        "operations": [
+          "IntervalStream",
+          "add",
+          "add",
+          "getIntervals",
+          "add",
+          "getIntervals"
+        ],
+        "arguments": [
+          [],
+          [
+            5,
+            8
+          ],
+          [
+            1,
+            3
+          ],
+          [],
+          [
+            2,
+            6
+          ],
+          []
+        ]
+      },
+      "output": [
+        null,
+        null,
+        null,
+        [
+          [
+            1,
+            3
+          ],
+          [
+            5,
+            8
+          ]
+        ],
+        null,
+        [
+          [
+            1,
+            8
+          ]
+        ]
+      ],
+      "explanation": "[5,8] then [1,3] are disjoint; [2,6] bridges them into [1,8]."
+    },
+    {
+      "input": {
+        "operations": [
+          "IntervalStream",
+          "add",
+          "add",
+          "getIntervals"
+        ],
+        "arguments": [
+          [],
+          [
+            1,
+            2
+          ],
+          [
+            3,
+            4
+          ],
+          []
+        ]
+      },
+      "output": [
+        null,
+        null,
+        null,
+        [
+          [
+            1,
+            2
+          ],
+          [
+            3,
+            4
+          ]
+        ]
+      ],
+      "explanation": "[1,2] and [3,4] share no point, so they do not merge. ([1,2] with [2,3] would merge into [1,3].)"
+    }
+  ],
+  "hidden_tests": [
+    {
+      "input": {
+        "operations": [
+          "IntervalStream",
+          "add",
+          "add",
+          "add",
+          "getIntervals"
+        ],
+        "arguments": [
+          [],
+          [
+            1,
+            2
+          ],
+          [
+            3,
+            4
+          ],
+          [
+            5,
+            6
+          ],
+          []
+        ]
+      },
+      "output": [
+        null,
+        null,
+        null,
+        null,
+        [
+          [
+            1,
+            2
+          ],
+          [
+            3,
+            4
+          ],
+          [
+            5,
+            6
+          ]
+        ]
+      ],
+      "explanation": "Ascending insertion, disjoint."
+    },
+    {
+      "input": {
+        "operations": [
+          "IntervalStream",
+          "add",
+          "add",
+          "add",
+          "getIntervals"
+        ],
+        "arguments": [
+          [],
+          [
+            5,
+            6
+          ],
+          [
+            3,
+            4
+          ],
+          [
+            1,
+            2
+          ],
+          []
+        ]
+      },
+      "output": [
+        null,
+        null,
+        null,
+        null,
+        [
+          [
+            1,
+            2
+          ],
+          [
+            3,
+            4
+          ],
+          [
+            5,
+            6
+          ]
+        ]
+      ],
+      "explanation": "Descending insertion."
+    },
+    {
+      "input": {
+        "operations": [
+          "IntervalStream",
+          "add",
+          "add",
+          "getIntervals",
+          "add",
+          "getIntervals"
+        ],
+        "arguments": [
+          [],
+          [
+            1,
+            2
+          ],
+          [
+            2,
+            3
+          ],
+          [],
+          [
+            3,
+            4
+          ],
+          []
+        ]
+      },
+      "output": [
+        null,
+        null,
+        null,
+        [
+          [
+            1,
+            3
+          ]
+        ],
+        null,
+        [
+          [
+            1,
+            4
+          ]
+        ]
+      ],
+      "explanation": "Endpoint-sharing merges; then extends."
+    },
+    {
+      "input": {
+        "operations": [
+          "IntervalStream",
+          "add",
+          "add",
+          "getIntervals"
+        ],
+        "arguments": [
+          [],
+          [
+            4,
+            8
+          ],
+          [
+            4,
+            8
+          ],
+          []
+        ]
+      },
+      "output": [
+        null,
+        null,
+        null,
+        [
+          [
+            4,
+            8
+          ]
+        ]
+      ],
+      "explanation": "Exact duplicates."
+    },
+    {
+      "input": {
+        "operations": [
+          "IntervalStream",
+          "add",
+          "add",
+          "getIntervals",
+          "add",
+          "getIntervals"
+        ],
+        "arguments": [
+          [],
+          [
+            1,
+            10
+          ],
+          [
+            3,
+            5
+          ],
+          [],
+          [
+            2,
+            20
+          ],
+          []
+        ]
+      },
+      "output": [
+        null,
+        null,
+        null,
+        [
+          [
+            1,
+            10
+          ]
+        ],
+        null,
+        [
+          [
+            1,
+            20
+          ]
+        ]
+      ],
+      "explanation": "Nested, then absorbed by a larger interval."
+    },
+    {
+      "input": {
+        "operations": [
+          "IntervalStream",
+          "add",
+          "add",
+          "add",
+          "getIntervals"
+        ],
+        "arguments": [
+          [],
+          [
+            1,
+            2
+          ],
+          [
+            5,
+            6
+          ],
+          [
+            2,
+            5
+          ],
+          []
+        ]
+      },
+      "output": [
+        null,
+        null,
+        null,
+        null,
+        [
+          [
+            1,
+            6
+          ]
+        ]
+      ],
+      "explanation": "Bridging interval merges three pieces."
+    },
+    {
+      "input": {
+        "operations": [
+          "IntervalStream",
+          "add",
+          "getIntervals",
+          "add",
+          "getIntervals"
+        ],
+        "arguments": [
+          [],
+          [
+            3,
+            3
+          ],
+          [],
+          [
+            1,
+            1
+          ],
+          []
+        ]
+      },
+      "output": [
+        null,
+        null,
+        [
+          [
+            3,
+            3
+          ]
+        ],
+        null,
+        [
+          [
+            1,
+            1
+          ],
+          [
+            3,
+            3
+          ]
+        ]
+      ],
+      "explanation": "Zero-length intervals stay distinct when disjoint."
+    },
+    {
+      "input": {
+        "operations": [
+          "IntervalStream",
+          "getIntervals",
+          "getIntervals",
+          "add",
+          "getIntervals"
+        ],
+        "arguments": [
+          [],
+          [],
+          [],
+          [
+            0,
+            0
+          ],
+          []
+        ]
+      },
+      "output": [
+        null,
+        [],
+        [],
+        null,
+        [
+          [
+            0,
+            0
+          ]
+        ]
+      ],
+      "explanation": "Empty stream and repeated queries."
+    },
+    {
+      "input": {
+        "operations": [
+          "IntervalStream",
+          "add",
+          "add",
+          "add",
+          "getIntervals"
+        ],
+        "arguments": [
+          [],
+          [
+            -10,
+            -6
+          ],
+          [
+            -5,
+            -1
+          ],
+          [
+            -3,
+            0
+          ],
+          []
+        ]
+      },
+      "output": [
+        null,
+        null,
+        null,
+        null,
+        [
+          [
+            -10,
+            -6
+          ],
+          [
+            -5,
+            0
+          ]
+        ]
+      ],
+      "explanation": "Negative coordinates; [-5,-1] and [-3,0] share -3."
+    },
+    {
+      "input": {
+        "operations": [
+          "IntervalStream",
+          "add",
+          "add",
+          "add",
+          "getIntervals",
+          "add",
+          "getIntervals",
+          "add",
+          "getIntervals",
+          "add",
+          "getIntervals"
+        ],
+        "arguments": [
+          [],
+          [
+            5,
+            5
+          ],
+          [
+            1,
+            3
+          ],
+          [
+            10,
+            10
+          ],
+          [],
+          [
+            2,
+            9
+          ],
+          [],
+          [
+            9,
+            9
+          ],
+          [],
+          [
+            0,
+            1
+          ],
+          []
+        ]
+      },
+      "output": [
+        null,
+        null,
+        null,
+        null,
+        [
+          [
+            1,
+            3
+          ],
+          [
+            5,
+            5
+          ],
+          [
+            10,
+            10
+          ]
+        ],
+        null,
+        [
+          [
+            1,
+            9
+          ],
+          [
+            10,
+            10
+          ]
+        ],
+        null,
+        [
+          [
+            1,
+            9
+          ],
+          [
+            10,
+            10
+          ]
+        ],
+        null,
+        [
+          [
+            0,
+            9
+          ],
+          [
+            10,
+            10
+          ]
+        ]
+      ],
+      "explanation": "Interleaved points and spans. Note [2,9] does NOT merge with [10,10] (no shared point), but [9,9] and [0,1] do merge by endpoint-sharing."
+    },
+    {
+      "input": {
+        "generator": {
+          "seed": 20261214,
+          "phases": [
+            {
+              "method": "add",
+              "count": 60000,
+              "args": [
+                {
+                  "pair": [
+                    0,
+                    200000
+                  ],
+                  "width": 1
+                }
+              ]
+            },
+            {
+              "method": "getIntervals",
+              "count": 3,
+              "args": []
+            }
+          ]
+        }
+      },
+      "output": null,
+      "explanation": "Performance test (no expected output): 60,000 near-disjoint insertions plus 3 full queries. A quadratic solution times out; amortized O(log N) insertions finish comfortably."
+    },
+    {
+      "input": {
+        "generator": {
+          "seed": 987654321,
+          "phases": [
+            {
+              "method": "add",
+              "count": 30000,
+              "args": [
+                {
+                  "pair": [
+                    -1000000000,
+                    1000000000
+                  ]
+                }
+              ]
+            },
+            {
+              "method": "getIntervals",
+              "count": 1,
+              "args": []
+            }
+          ]
+        }
+      },
+      "output": null,
+      "explanation": "Performance test: 30,000 wide random intervals over the full coordinate range — heavy merging chaos."
+    }
+  ],
+  "hints": [
+    "Disjoint intervals stored in sorted order have strictly increasing ends. What does that monotonicity buy you when searching?",
+    "Find the last interval that could overlap via binary search on start; find the first interval with end >= start via a subtree-max augmentation. The overlapping set is always a contiguous run.",
+    "A treap (randomized BST) gives O(log N) split/merge: extract the contiguous overlapping run, replace it with its union, and splice the pieces back together."
+  ],
+  "editorial": "**Invariant.** Stored intervals are pairwise disjoint and sorted by start — and therefore their ends are strictly increasing. Two intervals with equal starts would overlap, so starts (and ends) are unique.\n\n**Overlap geometry.** A stored interval `[a, b]` overlaps the new `[s, e]` iff `a <= e` and `s <= b`. Because ends increase with starts, `{end >= s}` is a suffix and `{start <= e}` is a prefix of the sorted order; their intersection — the overlapping set — is a contiguous run. Its left boundary is the first interval with `end >= s`; its right boundary is the last with `start <= e`.\n\n**Algorithm (add).**\n1. Locate the right boundary by binary search on start — O(log N).\n2. Locate the left boundary with an augmented descent using each subtree's maximum end — O(log N).\n3. Empty run: insert `[s, e]` by splitting on start — O(log N).\n4. Otherwise extract the run (two splits), replace it with the single union `[min(s, run.start), max(e, run.end)]`, and merge the three pieces back — O(log N + k), k = run length.\n\n**Correctness.** The union of a contiguous run of pairwise-overlapping intervals plus the new interval is exactly one interval: contiguity means every adjacent pair shares a point, and each shares one with `[s, e]`. The invariant is restored by construction — everything left of the run ends before `s`, everything right of it starts after `e`, and the new interval spans the gap between them.\n\n**Complexity.** Each add is O(log N + k); absorbed intervals are gone forever, so total absorption over a whole stream is O(N) — amortized O(log N) per add. `getIntervals` is an in-order walk, O(M). Space O(N).\n\n**Why the stress tests matter.** Re-merging everything on each add is O(N² log N) overall — the 60,000-add generator test times it out. A sorted list with bisect + splice is asymptotically tempting, but its O(N) memmove per add degrades to O(N²) byte motion on streams that keep M large; the treap's O(log N) is structural.\n\n**Reference.** A randomized treap keyed by `(start, end)`, augmented with subtree-max-end. Random priorities balance the tree with high probability, so recursion depth stays O(log N) with overwhelming probability.",
+  "reference_solution": "import random\n\n\nclass _Node:\n    __slots__ = (\"start\", \"end\", \"prio\", \"maxend\", \"left\", \"right\")\n\n    def __init__(self, start: int, end: int):\n        self.start = start\n        self.end = end\n        self.prio = random.random()\n        self.maxend = end\n        self.left = None\n        self.right = None\n\n\ndef _fix(n: _Node) -> None:\n    m = n.end\n    if n.left is not None and n.left.maxend > m:\n        m = n.left.maxend\n    if n.right is not None and n.right.maxend > m:\n        m = n.right.maxend\n    n.maxend = m\n\n\ndef _merge(a, b):\n    \"\"\"Treap merge: all keys in a precede all keys in b.\"\"\"\n    if a is None:\n        return b\n    if b is None:\n        return a\n    if a.prio > b.prio:\n        a.right = _merge(a.right, b)\n        _fix(a)\n        return a\n    b.left = _merge(a, b.left)\n    _fix(b)\n    return b\n\n\ndef _split_start(t, x):\n    \"\"\"Split into (start < x, start >= x).\"\"\"\n    if t is None:\n        return None, None\n    if t.start < x:\n        left, right = _split_start(t.right, x)\n        t.right = left\n        _fix(t)\n        return t, right\n    left, right = _split_start(t.left, x)\n    t.left = right\n    _fix(t)\n    return left, t\n\n\ndef _find_first_end_ge(t, s):\n    \"\"\"First node (in-order) with end >= s, using the maxend augmentation.\n\n    Valid because stored intervals are disjoint and sorted by start, which\n    makes their ends strictly increasing — so 'end >= s' selects a suffix.\n    \"\"\"\n    node = t\n    while node is not None:\n        if node.left is not None and node.left.maxend >= s:\n            node = node.left\n        elif node.end >= s:\n            return node\n        else:\n            node = node.right\n    return None\n\n\ndef _find_last_start_le(t, e):\n    \"\"\"Last node (in-order) with start <= e.\"\"\"\n    node = t\n    best = None\n    while node is not None:\n        if node.start <= e:\n            best = node\n            node = node.right\n        else:\n            node = node.left\n    return best\n\n\ndef _collect(t, out: list) -> None:\n    if t is not None:\n        _collect(t.left, out)\n        out.append(t)\n        _collect(t.right, out)\n\n\nclass IntervalStream:\n    \"\"\"Maintains the union of closed intervals arriving in arbitrary order.\n\n    Backed by a randomized treap keyed by (start, end), augmented with the\n    maximum end per subtree.\n\n    add():         O(log N + k) — k intervals merged away (amortized O(log N))\n    getIntervals(): O(M) — M = current number of disjoint intervals\n    space:         O(N)\n    \"\"\"\n\n    def __init__(self):\n        self._root = None\n\n    def add(self, start: int, end: int) -> None:\n        root = self._root\n        first = _find_first_end_ge(root, start)\n        last = _find_last_start_le(root, end)\n        if first is None or last is None or last.start < first.start:\n            # No overlap: insert as a standalone interval in sorted position.\n            left, right = _split_start(root, start)\n            self._root = _merge(_merge(left, _Node(start, end)), right)\n            return\n        # Overlap: extract the contiguous run [first..last], replace it with\n        # the union of the run and the new interval.\n        left, mid = _split_start(root, first.start)\n        run, right = _split_start(mid, last.start + 1)\n        nodes: list = []\n        _collect(run, nodes)\n        merged_start = min(start, nodes[0].start)\n        merged_end = max(end, nodes[-1].end)\n        self._root = _merge(_merge(left, _Node(merged_start, merged_end)), right)\n\n    def getIntervals(self) -> list[list[int]]:\n        nodes: list = []\n        _collect(self._root, nodes)\n        return [[n.start, n.end] for n in nodes]",
+  "limits": {
+    "time_seconds": 10.0,
+    "memory_mb": null
+  }
+}

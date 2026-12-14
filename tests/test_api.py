@@ -5,6 +5,8 @@ from fastapi.testclient import TestClient
 
 from lc.server import create_app
 
+from conftest import CLASS_PROBLEM, COUNTER_SOLVED
+
 SOLVED_CODE = """\
 def twoSum(nums, target):
     seen = {}
@@ -159,6 +161,116 @@ def test_notes_endpoint(client):
     assert state["notes"] == "hash map, O(n)"
     # notes on a missing problem → 404
     assert client.put("/api/problems/ghost/notes", json={"notes": "x"}).status_code == 404
+
+
+# ------------------------------------------------------------- class mode
+
+
+def test_class_problem_end_to_end(client):
+    client.post("/api/problems", json=CLASS_PROBLEM)
+    res = client.post("/api/problems/counter-design/submit",
+                      json={"code": COUNTER_SOLVED})
+    body = res.json()
+    assert body["all_passed"] is True
+    assert body["solved"] is True
+    assert len(body["results"]) == 2  # example + hidden
+
+    subs = client.get("/api/problems/counter-design/submissions").json()["submissions"]
+    assert subs[0]["status"] == "Accepted"
+    assert subs[0]["passed"] == 2 and subs[0]["total"] == 2
+
+
+def test_class_failed_submit_records_failed_at(client):
+    client.post("/api/problems", json=CLASS_PROBLEM)
+    wrong = (
+        "class Counter:\n"
+        "    def __init__(self):\n"
+        "        self.n = 0\n"
+        "\n"
+        "    def add(self, k):\n"
+        "        self.n += k\n"
+        "\n"
+        "    def get(self):\n"
+        "        return self.n + 1\n"
+    )
+    res = client.post("/api/problems/counter-design/submit", json={"code": wrong})
+    body = res.json()
+    assert body["all_passed"] is False
+    failed = [t for t in body["results"] if t["status"] == "failed"]
+    assert failed and failed[0]["failed_at"] is not None
+
+    subs = client.get("/api/problems/counter-design/submissions").json()["submissions"]
+    assert subs[0]["status"] == "Wrong Answer"
+    assert any(t.get("failed_at") is not None for t in subs[0]["tests"])
+
+
+def test_class_compile_error_submit(client):
+    client.post("/api/problems", json=CLASS_PROBLEM)
+    res = client.post("/api/problems/counter-design/submit",
+                      json={"code": "class Counter(:\n"})
+    assert res.json()["fatal"]
+    subs = client.get("/api/problems/counter-design/submissions").json()["submissions"]
+    assert subs[0]["status"] == "Compile Error"
+
+
+def test_adhoc_operations(client):
+    client.post("/api/problems", json=CLASS_PROBLEM)
+    res = client.post("/api/problems/counter-design/adhoc", json={
+        "code": COUNTER_SOLVED,
+        "operations": ["Counter", "add", "add", "get"],
+        "arguments": [[], [2], [3], []],
+    })
+    body = res.json()
+    assert body["ok"] is True
+    assert body["result"] == [None, None, None, 5]
+
+
+def test_adhoc_unknown_operation(client):
+    client.post("/api/problems", json=CLASS_PROBLEM)
+    res = client.post("/api/problems/counter-design/adhoc", json={
+        "code": COUNTER_SOLVED,
+        "operations": ["Counter", "nope"],
+        "arguments": [[], []],
+    })
+    body = res.json()
+    assert body["ok"] is False
+    assert body["status"] == "error"
+    assert body["op_index"] == 1
+
+
+def test_adhoc_rejects_function_problem(client):
+    client.post("/api/problems", json=PROBLEM)
+    res = client.post("/api/problems/two-sum/adhoc", json={
+        "code": "def twoSum(nums, target):\n    return []\n",
+        "operations": ["twoSum"],
+        "arguments": [[]],
+    })
+    assert res.status_code == 400
+
+
+def test_adhoc_does_not_record_state(client):
+    client.post("/api/problems", json=CLASS_PROBLEM)
+    client.post("/api/problems/counter-design/adhoc", json={
+        "code": COUNTER_SOLVED,
+        "operations": ["Counter"],
+        "arguments": [[]],
+    })
+    state = client.get("/api/problems/counter-design").json()["state"]
+    assert state["attempts"] == 0
+    assert client.get("/api/problems/counter-design/solution").json()["exists"] is False
+
+
+def test_scaffold_class(client):
+    res = client.get("/api/scaffold",
+                     params={"id": "x", "kind": "class", "class_name": "MyThing"})
+    body = res.json()
+    assert body["kind"] == "class"
+    assert body["entry_point"] == "MyThing"
+    assert "class MyThing:" in body["template"]
+
+    res = client.get("/api/scaffold",
+                     params={"id": "x", "kind": "class", "class_name": "not valid"})
+    assert res.status_code == 400
 
 
 def test_solution_endpoints(client):

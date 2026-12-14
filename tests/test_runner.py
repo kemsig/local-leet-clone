@@ -215,3 +215,213 @@ def test_fatal_phase_is_reported():
 
     r = run("x = 1\n", "solve", [spec({}, None)])
     assert r.fatal_phase == "entry_point"
+
+
+# ------------------------------------------------------------- class mode
+
+from conftest import CLASS_PROBLEM, COUNTER_SOLVED
+
+
+def cspec(ops, args, out, phase="example", number=1):
+    return TestSpec(phase, number, {"operations": ops, "arguments": args}, out)
+
+
+def run_class(src, specs, **kw):
+    return run_tests(src, "Counter", specs, kind="class", **kw)
+
+
+def test_class_state_persists_between_invocations():
+    report = run_class(COUNTER_SOLVED, [
+        cspec(["Counter", "add", "add", "get"], [[], [5], [3], []],
+              [None, None, None, 8]),
+    ])
+    assert report.all_passed, report.results[0].error
+
+
+def test_class_state_isolated_across_test_cases():
+    # each test case gets a fresh instance — the second starts from 0
+    report = run_class(COUNTER_SOLVED, [
+        cspec(["Counter", "add", "get"], [[], [10], []], [None, None, 10]),
+        cspec(["Counter", "get"], [[], []], [None, 0], phase="hidden", number=1),
+    ])
+    assert report.all_passed
+
+
+def test_class_wrong_answer_reports_first_failing_op():
+    src = (
+        "class Counter:\n"
+        "    def __init__(self):\n"
+        "        self.n = 0\n"
+        "\n"
+        "    def add(self, k):\n"
+        "        self.n += k\n"
+        "\n"
+        "    def get(self):\n"
+        "        return self.n + 1\n"
+    )
+    report = run_class(src, [
+        cspec(["Counter", "add", "add", "get"], [[], [5], [3], []],
+              [None, None, None, 8]),
+    ])
+    r = report.results[0]
+    assert r.status == "failed"
+    assert r.failed_at == 3  # the get() call
+    assert r.actual == [None, None, None, 9]
+
+
+def test_class_mutable_results_are_snapshotted():
+    # snapshot() returns the internal list directly; clear() then mutates it.
+    # Without an immediate deep-copy, the first captured result would be
+    # corrupted to [] by the later clear().
+    src = (
+        "class Counter:\n"
+        "    def __init__(self):\n"
+        "        self.items = []\n"
+        "\n"
+        "    def push(self, x):\n"
+        "        self.items.append(x)\n"
+        "\n"
+        "    def snapshot(self):\n"
+        "        return self.items\n"
+        "\n"
+        "    def clear(self):\n"
+        "        self.items.clear()\n"
+    )
+    report = run_tests(src, "Counter", [
+        cspec(["Counter", "push", "snapshot", "clear", "snapshot"],
+              [[], [1], [], [], []], [None, None, [1], None, []]),
+    ], kind="class")
+    assert report.all_passed, report.results[0].error or report.results[0].actual
+
+
+def test_class_unknown_operation():
+    report = run_class(COUNTER_SOLVED, [
+        cspec(["Counter", "nope"], [[], []], [None, None]),
+    ])
+    r = report.results[0]
+    assert r.status == "error"
+    assert r.op_index == 1
+    assert "unknown operation" in r.error
+
+
+def test_class_private_operation_blocked():
+    src = (
+        "class Counter:\n"
+        "    def __init__(self):\n"
+        "        self.n = 0\n"
+        "\n"
+        "    def _secret(self):\n"
+        "        return self.n\n"
+    )
+    report = run_class(src, [cspec(["Counter", "_secret"], [[], []], [None, 0])])
+    r = report.results[0]
+    assert r.status == "error"
+    assert "private/dunder" in r.error
+
+
+def test_class_constructor_must_be_first():
+    report = run_class(COUNTER_SOLVED, [
+        cspec(["Counter", "add", "Counter", "get"], [[], [5], [], []],
+              [None, None, None, 5]),
+    ])
+    r = report.results[0]
+    assert r.status == "error"
+    assert "constructor may only be the first" in r.error
+
+
+def test_class_missing_constructor():
+    report = run_class(COUNTER_SOLVED, [
+        cspec(["add"], [[5]], None),
+    ])
+    r = report.results[0]
+    assert r.status == "error"
+    assert "constructor operation is missing" in r.error
+
+
+def test_class_entry_point_not_a_class():
+    report = run_tests("def Counter():\n    pass\n", "Counter",
+                       [cspec(["Counter"], [[]], [None])], kind="class")
+    assert report.fatal and "not a class" in report.fatal
+
+
+def test_class_exception_in_method():
+    src = (
+        "class Counter:\n"
+        "    def __init__(self):\n"
+        "        self.n = 0\n"
+        "\n"
+        "    def add(self, k):\n"
+        "        self.n += k\n"
+        "\n"
+        "    def get(self):\n"
+        "        raise ValueError('nope')\n"
+    )
+    report = run_class(src, [cspec(["Counter", "get"], [[], []], [None, 0])])
+    r = report.results[0]
+    assert r.status == "error"
+    assert r.op_index == 1
+    assert "ValueError" in r.error
+
+
+def test_class_timeout():
+    src = (
+        "import time\n"
+        "class Counter:\n"
+        "    def add(self, k):\n"
+        "        time.sleep(30)\n"
+    )
+    report = run_class(src, [cspec(["Counter", "add"], [[], [1]], [None, None])],
+                       time_seconds=1)
+    r = report.results[0]
+    assert r.status == "tle"
+    assert r.op_index == 1
+
+
+def test_class_operations_arguments_mismatch():
+    report = run_class(COUNTER_SOLVED, [
+        TestSpec("example", 1, {"operations": ["Counter", "add"], "arguments": [[]]}, None),
+    ])
+    r = report.results[0]
+    assert r.status == "error"
+    assert "equal length" in r.error
+
+
+def test_class_generator_deterministic_and_perf_only():
+    gen_input = {
+        "generator": {
+            "seed": 42,
+            "phases": [
+                {"method": "add", "count": 200, "args": [[-1000, 1000]]},
+                {"method": "get", "count": 5, "args": []},
+            ],
+        }
+    }
+    spec = TestSpec("hidden", 1, gen_input, None)  # output None → perf-only
+    r1 = run_class(COUNTER_SOLVED, [spec]).results[0]
+    r2 = run_class(COUNTER_SOLVED, [spec]).results[0]
+    assert r1.status == "passed", r1.error
+    assert r1.actual == r2.actual  # same seed → identical captured outputs
+    assert len(r1.actual) == 206  # constructor + 200 adds + 5 gets
+
+    # different seed → different sequence (sanity that the seed matters)
+    other = {**gen_input, "generator": {**gen_input["generator"], "seed": 43}}
+    r3 = run_class(COUNTER_SOLVED, [TestSpec("hidden", 1, other, None)]).results[0]
+    assert r3.status == "passed"
+    assert r3.actual != r1.actual
+
+
+def test_class_bool_vs_int_strict():
+    src = "class Counter:\n    def get(self):\n        return 1\n"
+    report = run_class(src, [cspec(["Counter", "get"], [[], []], [None, True])])
+    r = report.results[0]
+    assert r.status == "failed"
+    assert r.failed_at == 1  # 1 != True under strict JSON equality
+
+
+def test_class_length_mismatch_fails():
+    report = run_class(COUNTER_SOLVED, [
+        cspec(["Counter", "get"], [[], []], [None, 0, 99]),
+    ])
+    r = report.results[0]
+    assert r.status == "failed"
+    assert r.failed_at == 2

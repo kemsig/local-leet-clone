@@ -90,6 +90,19 @@
             <pre class="code-block" id="prelude-code"></pre>
           </details>
           <div id="problem-results"></div>
+          <details id="adhoc-panel" class="adhoc-panel" hidden>
+            <summary>Try custom operations</summary>
+            <p class="muted json-hint">
+              An operation sequence to execute (constructor first). Outputs are
+              captured per call — nothing is recorded.
+            </p>
+            <textarea id="adhoc-input" rows="6" spellcheck="false"></textarea>
+            <div class="editor-toolbar" style="margin-top:8px">
+              <button id="btn-adhoc" class="btn" type="button">Execute</button>
+              <span id="adhoc-status" class="muted"></span>
+            </div>
+            <div id="adhoc-output"></div>
+          </details>
           <div class="subs-header">
             <h3>Submissions <span id="subs-count" class="muted"></span></h3>
             <button id="btn-clear-subs" class="btn ghost" type="button"

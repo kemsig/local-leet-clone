@@ -1,0 +1,62 @@
+{
+  "_template": "Class-based (design) problem skeleton. Fill in every TODO, delete the underscore-prefixed keys, then: python -m lc validate <file> && python -m lc import <file>. Full reference: docs/PROBLEM_SCHEMA.md ('Class-based problems'). A complete worked example: examples/interval-stream.json.",
+  "_execution_semantics": [
+    "operations[0] must be the constructor (the entry_point class name); its arguments are the constructor args.",
+    "Each later operation calls that method on the SAME instance, sequentially; state persists between calls but never leaks across test cases (fresh instance per test).",
+    "arguments[i] is a list of positional args for operations[i]; output[i] is the expected return (null for the constructor and void methods).",
+    "Mutable return values are deep-copied immediately after each call — returning an internal list that later mutations change is safe (the captured output reflects the state at call time).",
+    "Operations starting with '_' cannot be dispatched; the solution never sees the operations array (online semantics are enforced)."
+  ],
+  "_generator_test_note": "Performance-only tests (no expected output; finishing within limits = pass, exceeding = fail) use this test-case shape instead of operations: {\"input\": {\"generator\": {\"seed\": 12345, \"phases\": [{\"method\": \"add\", \"count\": 100000, \"args\": [{\"pair\": [0, 1000000], \"width\": 1}]}]}}, \"output\": null}. Arg spec forms: [lo, hi] uniform int; {\"pair\": [lo, hi]} ordered pair; {\"pair\": [lo, hi], \"width\": w} ordered pair with b-a <= w (small width + wide range forces many disjoint items — a good insertion stress pattern); {\"const\": v}. Same seed => identical sequence every run. caps: count <= 500000 per phase, <= 1000000 total.",
+  "id": "my-design-problem",
+  "title": "My Design Problem",
+  "kind": "class",
+  "difficulty": "medium",
+  "tags": ["design"],
+  "statement": "TODO: describe the problem precisely.\n\nDesign the class:\n\n- `MyClass()` — TODO: constructor semantics.\n- `method(arg)` — TODO: what it does and returns.\n\nTODO: edge-case behavior (duplicates? empty state? out-of-order input?).\n\nEach call sees only the state produced by previous calls — queries must be answered online.",
+  "constraints": "TODO: input ranges, invocation limits, total-output limits, stdlib-only note.\n\nTarget complexity: TODO — e.g. amortized O(log N) per update, O(M) per query. State that naive re-computation will exceed the time limit.",
+  "entry_point": "MyClass",
+  "template": "class MyClass:\n    def __init__(self):\n        pass\n\n    def method(self, arg: int) -> int:\n        pass\n",
+  "methods": [
+    {
+      "name": "MyClass",
+      "signature": "MyClass()",
+      "description": "TODO: constructor semantics."
+    },
+    {
+      "name": "method",
+      "signature": "method(arg: int) -> int",
+      "description": "TODO: parameters, return value, side effects."
+    }
+  ],
+  "examples": [
+    {
+      "input": {
+        "operations": ["MyClass", "method"],
+        "arguments": [[], [42]]
+      },
+      "output": [null, 42],
+      "explanation": "TODO: walk through this example."
+    }
+  ],
+  "hidden_tests": [
+    {
+      "input": {
+        "operations": ["MyClass", "method", "method"],
+        "arguments": [[], [1], [2]]
+      },
+      "output": [null, null, 3],
+      "explanation": "State persists between invocations."
+    }
+  ],
+  "hints": [
+    "TODO: progressive hints — nudge toward the data structure/algorithm without revealing the solution."
+  ],
+  "editorial": "TODO: correctness argument (what invariant is maintained, why each operation restores it) + complexity analysis + why the stress tests rule out naive approaches.",
+  "reference_solution": null,
+  "_reference_solution_note": "Set this to a known-good implementation (string, explicit imports allowed). 'lc validate' runs it against every test and flags disagreements — required in practice for LLM-authored problems; set to null only while drafting.",
+  "limits": {
+    "time_seconds": 5.0,
+    "memory_mb": null
+  }
+}

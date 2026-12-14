@@ -15,8 +15,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .harness import PRELUDE
-from .runner import run_tests, specs_from_problem
-from .schema import SAMPLE_PROBLEM, Problem, scaffold_problem
+from .runner import run_once, run_tests, specs_from_problem
+from .schema import CLASS_SAMPLE_PROBLEM, SAMPLE_PROBLEM, Problem, scaffold_problem
 from .store import ProblemState, Store
 from .validation import ValidationError, validate_problem, verify_reference
 
@@ -29,6 +29,12 @@ class CodeBody(BaseModel):
 
 class NotesBody(BaseModel):
     notes: str
+
+
+class AdhocBody(BaseModel):
+    code: str
+    operations: list[str]
+    arguments: list[list[Any]]
 
 
 #: per-test status → LeetCode-style submission verdict
@@ -64,6 +70,8 @@ def _compact_test(result) -> dict[str, Any]:
         "actual": result.actual,
         "actual_repr": result.actual_repr,
         "error": result.error,
+        "failed_at": result.failed_at,
+        "op_index": result.op_index,
     }
 
 
@@ -174,6 +182,27 @@ def create_app(data_dir: str | Path) -> FastAPI:
         _get_problem_or_404(store, pid)
         return {"notes": store.update_notes(pid, body.notes).notes}
 
+    @app.post("/api/problems/{pid}/adhoc")
+    def adhoc_operations(pid: str, body: AdhocBody) -> dict[str, Any]:
+        """Run a custom operation sequence (class problems only).
+
+        No attempt/solution state is recorded — this is an exploration tool.
+        """
+        problem = _get_problem_or_404(store, pid)
+        if problem.kind != "class":
+            raise HTTPException(
+                status_code=400,
+                detail="ad-hoc operations are only for class problems",
+            )
+        return run_once(
+            body.code,
+            problem.entry_point,
+            {"operations": body.operations, "arguments": body.arguments},
+            time_seconds=problem.limits.time_seconds,
+            memory_mb=problem.limits.memory_mb,
+            kind="class",
+        )
+
     # ------------------------------------------------------------- submissions
 
     @app.get("/api/problems/{pid}/submissions")
@@ -210,6 +239,7 @@ def create_app(data_dir: str | Path) -> FastAPI:
             specs,
             time_seconds=problem.limits.time_seconds,
             memory_mb=problem.limits.memory_mb,
+            kind=problem.kind,
         )
         if hidden:
             # LeetCode-style: every Submit is recorded in the history
@@ -263,14 +293,26 @@ def create_app(data_dir: str | Path) -> FastAPI:
         id: str,
         title: str | None = None,
         difficulty: str = "medium",
+        kind: str = "function",
+        class_name: str | None = None,
     ) -> dict[str, Any]:
-        return scaffold_problem(id, title=title, difficulty=difficulty)  # type: ignore[arg-type]
+        try:
+            return scaffold_problem(
+                id,
+                title=title,
+                difficulty=difficulty,  # type: ignore[arg-type]
+                kind=kind,  # type: ignore[arg-type]
+                class_name=class_name,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
 
     @app.get("/api/schema")
     def schema() -> dict[str, Any]:
         return {
             "schema": Problem.model_json_schema(),
             "sample": SAMPLE_PROBLEM,
+            "class_sample": CLASS_SAMPLE_PROBLEM,
             "prelude": PRELUDE,
         }
 

@@ -37,6 +37,9 @@ Everything the UI needs (CodeMirror, marked.js) is vendored under
 - **Authoring** — the New/Edit problem page has a **Form** editor and a
   **JSON** mode: paste a problem object straight into the JSON editor and hit
   Save — it's validated against the schema on save.
+- **Class (design) problems** — operation sequences rendered as tables,
+  per-operation failure highlighting, method-spec display, and a "Try custom
+  operations" panel for running ad-hoc sequences against your code.
 - **Theme** — the ☀/☾ button in the header toggles light/dark; the choice is
   remembered.
 
@@ -49,13 +52,13 @@ All commands work as `lc ...` (installed) or `python -m lc ...` (no install).
 |---|---|
 | `lc serve [--port 8765]` | start the web app |
 | `lc schema` | print the problem JSON schema + a sample (paste into a chatbot) |
-| `lc new <id>` | scaffold a problem JSON template |
+| `lc new <id>` | scaffold a problem JSON template (`--kind class` for design problems) |
 | `lc validate <file...>` | validate problems; errors include JSON paths; runs the reference-solution self-check |
 | `lc import <file...>` | import problem(s) or pack(s); atomic — nothing written if anything is invalid |
 | `lc list` | list problems with progress (`--difficulty/--tag/--status`) |
 | `lc show <id>` | show a problem (`--spoilers` reveals editorial/reference) |
 | `lc solve <id> --code f.py` | run all tests headlessly (does not record progress) |
-| `lc expect --solution f.py --entry fn --input '{...}'` | run one input, print the result JSON — for deriving expected outputs |
+| `lc expect --solution f.py --entry fn --input '{...}'` | run one input, print the result JSON — for deriving expected outputs (auto-detects class input via an `operations` key) |
 | `lc submissions <id>` | show a problem's submission history (newest first) |
 | `lc export [--out pack.json]` | bundle problems (`--include-solutions`) |
 

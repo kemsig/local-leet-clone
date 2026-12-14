@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from .runner import run_once, run_tests, specs_from_problem
-from .schema import SAMPLE_PROBLEM, Problem, scaffold_problem
+from .schema import CLASS_SAMPLE_PROBLEM, SAMPLE_PROBLEM, Problem, scaffold_problem
 from .store import Store
 from .validation import (
     ValidationError,
@@ -82,6 +82,8 @@ def cmd_schema(args: argparse.Namespace) -> int:
     print(json.dumps(Problem.model_json_schema(), indent=2))
     print("\n# Example problem (paste-friendly)\n")
     print(json.dumps(SAMPLE_PROBLEM, indent=2))
+    print("\n# Example class-based (design) problem\n")
+    print(json.dumps(CLASS_SAMPLE_PROBLEM, indent=2))
     return 0
 
 
@@ -90,7 +92,17 @@ def cmd_new(args: argparse.Namespace) -> int:
     if out.exists() and not args.force:
         print(f"error: {out} already exists (use --force to overwrite)", file=sys.stderr)
         return 1
-    problem = scaffold_problem(args.id, title=args.title, difficulty=args.difficulty)
+    try:
+        problem = scaffold_problem(
+            args.id,
+            title=args.title,
+            difficulty=args.difficulty,
+            kind=args.kind,
+            class_name=args.class_name,
+        )
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     _, errors = validate_problem(problem)
     if errors:  # scaffold should always be valid; surface it if not
         for err in errors:
@@ -105,15 +117,16 @@ def cmd_new(args: argparse.Namespace) -> int:
 
 def _validate_file(
     path: Path, *, check_reference: bool
-) -> tuple[bool, list[ValidationError], int]:
-    """Validate one file. Returns (ok, errors, problem_count)."""
+) -> tuple[bool, list[ValidationError], int, bool]:
+    """Validate one file. Returns (ok, errors, problem_count, had_reference)."""
     data, errors = _read_json_file(path)
     if errors:
-        return False, errors, 0
+        return False, errors, 0, False
     raw_problems, pack_errors = load_pack(data)
     errors = list(pack_errors) + find_duplicate_ids(raw_problems)
     multiple = len(raw_problems) > 1
     count = 0
+    had_reference = False
     for i, raw in enumerate(raw_problems):
         problem, errs = validate_problem(raw)
         for err in errs:
@@ -122,15 +135,17 @@ def _validate_file(
             )
         if problem is not None and not errs:
             count += 1
-            if check_reference and problem.reference_solution:
-                for err in verify_reference(problem):
-                    errors.append(
-                        ValidationError(
-                            _index_path(i, err.path) if multiple else err.path,
-                            err.message,
+            if problem.reference_solution:
+                had_reference = True
+                if check_reference:
+                    for err in verify_reference(problem):
+                        errors.append(
+                            ValidationError(
+                                _index_path(i, err.path) if multiple else err.path,
+                                err.message,
+                            )
                         )
-                    )
-    return not errors, errors, count
+    return not errors, errors, count, had_reference
 
 
 def cmd_validate(args: argparse.Namespace) -> int:
@@ -138,7 +153,7 @@ def cmd_validate(args: argparse.Namespace) -> int:
     file_results: list[dict[str, Any]] = []
     for file in args.files:
         path = Path(file)
-        ok, errors, count = _validate_file(
+        ok, errors, count, had_reference = _validate_file(
             path, check_reference=not args.no_reference_check
         )
         file_results.append(
@@ -148,9 +163,9 @@ def cmd_validate(args: argparse.Namespace) -> int:
         all_errors += [{"file": str(path), **e.to_dict()} for e in errors]
         if not args.json:
             if ok:
-                note = " (reference solution passes all tests)" if (
-                    not args.no_reference_check
-                ) else ""
+                note = ""
+                if had_reference and not args.no_reference_check:
+                    note = " (reference solution passes all tests)"
                 print(f"{path}: OK — {count} problem(s){note}")
             else:
                 print(f"{path}: {len(errors)} error(s)", file=sys.stderr)
@@ -325,6 +340,7 @@ def cmd_solve(args: argparse.Namespace) -> int:
         time_seconds=problem.limits.time_seconds,
         memory_mb=problem.limits.memory_mb,
         executor=args.executor,
+        kind=problem.kind,
     )
     if args.json:
         print(json.dumps(report.to_dict(), indent=2))
@@ -371,9 +387,12 @@ def cmd_expect(args: argparse.Namespace) -> int:
     if not isinstance(input_kwargs, dict):
         print("error: --input must be a JSON object of keyword arguments", file=sys.stderr)
         return 1
+    # class problems are auto-detected by an "operations" key:
+    # {"operations": [...], "arguments": [[...], ...]}
+    kind = "class" if "operations" in input_kwargs else "function"
     payload = run_once(
         code, args.entry, input_kwargs,
-        time_seconds=args.time, executor=args.executor,
+        time_seconds=args.time, executor=args.executor, kind=kind,
     )
     if payload.get("ok"):
         if payload.get("result_repr") is not None:
@@ -469,6 +488,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("id", help="kebab-case problem id, e.g. two-sum")
     p.add_argument("--title")
     p.add_argument("--difficulty", choices=("easy", "medium", "hard"), default="medium")
+    p.add_argument("--kind", choices=("function", "class"), default="function",
+                   help="'class' scaffolds a stateful design problem")
+    p.add_argument("--class-name", help="class name for --kind class (default Solution)")
     p.add_argument("--output", help="output path (default <id>.json)")
     p.add_argument("--force", action="store_true", help="overwrite existing file")
     p.set_defaults(func=cmd_new)

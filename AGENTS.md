@@ -69,6 +69,45 @@ them. This file is the contract — follow the workflow below.
 4. Assemble the problem JSON, then the same validate → import loop as
    Workflow A steps 4–5.
 
+## Class-based (design) problems
+
+Prefer `kind: "class"` when the core challenge involves any of:
+
+- persistent mutable state across calls
+- online algorithms / streaming data (each call sees only past state)
+- dynamic queries and updates
+- cache implementations (LRU, TTL, rate limiters)
+- custom data structures
+- stateful object-oriented design
+
+Schema, operation-sequence format, dispatch rules, and generator stress
+tests: `docs/PROBLEM_SCHEMA.md` ("Class-based (design) problems"). Skeleton
+for filling in: `templates/class-problem.json`. Worked example:
+`examples/interval-stream.json`.
+
+Authoring rules (in addition to the general rules above):
+
+- `entry_point` is the class name; `template` must contain
+  `class <entry_point>:`; declare `methods` rows for the UI (constructor row
+  uses the class name).
+- Test cases: `operations[0]` is the constructor; every operation is a
+  public method (no `_` names); `arguments`/`output` parallel to
+  `operations`; `null` for constructor/void returns.
+- Derive expected outputs with `lc expect` — it auto-detects class input:
+  ```
+  python -m lc expect --solution ref.py --entry MyClass \
+      --input '{"operations": ["MyClass", "add", "get"], "arguments": [[], [5], []]}'
+  ```
+- **Stress tests**: use `generator` test cases (deterministic seeds, no
+  expected output — pass = finishes in time) for anything with a complexity
+  requirement. Pattern for insertion stress: `{"pair": [lo, hi], "width": 1}`
+  over a wide range forces many disjoint items. Where practical, verify the
+  stress test actually discriminates: run a naive/quadratic solution through
+  `lc solve` and confirm it TLEs while the reference passes.
+- State semantics to respect when writing tests: fresh instance per test
+  case; mutable returns are snapshotted per call; solutions never see the
+  operations array.
+
 ## Definition of done
 
 - [ ] `python -m lc validate <file>.json` exits 0 (including the reference

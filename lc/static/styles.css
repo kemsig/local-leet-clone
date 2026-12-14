@@ -388,6 +388,63 @@ pre.code-block {
 .badge.failed { color: var(--red); border-color: var(--red); }
 .badge.warn { color: var(--orange); border-color: var(--orange); }
 
+/* ---------- class problems / operation tables ---------- */
+
+.class-specs { margin: 4px 0 8px; }
+.method-row { margin-bottom: 8px; }
+.method-row code {
+  background: var(--panel-2);
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 13px;
+}
+.method-desc { font-size: 12.5px; margin-top: 2px; }
+
+.ops-scroll {
+  max-height: 340px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  margin-top: 6px;
+}
+
+table.ops-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+}
+
+.ops-table th, .ops-table td {
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.ops-table th {
+  position: sticky;
+  top: 0;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.ops-table tr:last-child td { border-bottom: none; }
+.ops-table code { font-size: 12px; word-break: break-all; background: transparent; padding: 0; }
+.ops-table tr.op-fail td { background: var(--tint-bad); }
+.ops-table tr.op-fail td:first-child { color: var(--red); font-weight: 700; }
+
+.adhoc-panel { margin-top: 14px; }
+.adhoc-panel textarea { width: 100%; font-size: 12.5px; }
+#adhoc-output { margin-top: 8px; }
+
+.tc-hint { font-size: 12px; margin: 0 0 8px; }
+
 /* ---------- authoring ---------- */
 
 #author-root { max-width: 980px; margin: 0 auto; }
