@@ -1,0 +1,35 @@
+{
+  "id": "valid-palindrome",
+  "title": "Valid Palindrome",
+  "difficulty": "easy",
+  "tags": ["string", "two-pointers"],
+  "statement": "A phrase is a **palindrome** if, after converting all uppercase letters into lowercase letters and removing all non-alphanumeric characters, it reads the same forward and backward.\n\nGiven a string `s`, return `true` if it is a palindrome, or `false` otherwise.",
+  "constraints": "1 <= s.length <= 2 * 10^5\ns consists only of printable ASCII characters.",
+  "entry_point": "isPalindrome",
+  "template": "def isPalindrome(s: str) -> bool:\n    pass\n",
+  "examples": [
+    {
+      "input": {"s": "A man, a plan, a canal: Panama"},
+      "output": true,
+      "explanation": "After filtering, this reads \"amanaplanacanalpanama\", which is a palindrome."
+    },
+    {
+      "input": {"s": "race a car"},
+      "output": false,
+      "explanation": "Filtered to \"raceacar\", which is not a palindrome."
+    }
+  ],
+  "hidden_tests": [
+    {"input": {"s": " "}, "output": true, "explanation": "An empty filtered string is vacuously a palindrome."},
+    {"input": {"s": "0P"}, "output": false},
+    {"input": {"s": "Was it a car or a cat I saw?"}, "output": true},
+    {"input": {"s": "ab"}, "output": false}
+  ],
+  "hints": [
+    "Filter first: keep only alphanumeric characters, lowercased.",
+    "Then compare the filtered string with its reverse — or walk two pointers from both ends."
+  ],
+  "editorial": "Two pointers (one from each end) skipping non-alphanumeric characters give O(1) extra space; filtering into a new string is simpler and still fine at these constraints.",
+  "reference_solution": "def isPalindrome(s: str) -> bool:\n    cleaned = [c.lower() for c in s if c.isalnum()]\n    return cleaned == cleaned[::-1]\n",
+  "limits": {"time_seconds": 5.0, "memory_mb": null}
+}

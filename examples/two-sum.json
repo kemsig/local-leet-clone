@@ -1,0 +1,69 @@
+{
+  "id": "two-sum",
+  "title": "Two Sum",
+  "difficulty": "easy",
+  "tags": [
+    "array",
+    "hash-map"
+  ],
+  "statement": "Given an array of integers `nums` and an integer `target`, return the indices of the two numbers such that they add up to `target`.\n\nEach input has exactly one solution, and you may not use the same element twice. You may return the answer in any order.",
+  "constraints": "2 <= len(nums) <= 10^4\n0 <= nums[i], target <= 10^9",
+  "entry_point": "twoSum",
+  "template": "def twoSum(nums: list[int], target: int) -> list[int]:\n    pass\n",
+  "examples": [
+    {
+      "input": {
+        "nums": [
+          2,
+          7,
+          11,
+          15
+        ],
+        "target": 9
+      },
+      "output": [
+        0,
+        1
+      ],
+      "explanation": "nums[0] + nums[1] == 9"
+    }
+  ],
+  "hidden_tests": [
+    {
+      "input": {
+        "nums": [
+          3,
+          3
+        ],
+        "target": 6
+      },
+      "output": [
+        0,
+        1
+      ]
+    },
+    {
+      "input": {
+        "nums": [
+          3,
+          2,
+          4
+        ],
+        "target": 6
+      },
+      "output": [
+        1,
+        2
+      ]
+    }
+  ],
+  "hints": [
+    "What do you need to look up while scanning the array once?"
+  ],
+  "editorial": "One pass with a hash map from value to index.",
+  "reference_solution": "def twoSum(nums: list[int], target: int) -> list[int]:\n    seen: dict[int, int] = {}\n    for i, n in enumerate(nums):\n        if target - n in seen:\n            return [seen[target - n], i]\n        seen[n] = i\n    return []\n",
+  "limits": {
+    "time_seconds": 5.0,
+    "memory_mb": null
+  }
+}

@@ -1,0 +1,115 @@
+# Problem schema reference
+
+The machine-readable schema is always available via `lc schema` (or
+`GET /api/schema`). This document is the prose version — the contract between
+you, the CLI, the web UI, and any AI agent authoring problems.
+
+## File format
+
+A problem is a JSON object. A *pack* file may contain:
+
+- a single problem object
+- a bare array of problem objects
+- `{"kind": "leetcode-local-pack", "version": 1, "problems": [...], "solutions": {"<id>": "<code>"}}`
+
+`lc import` and `lc validate` accept all three shapes.
+
+## Fields
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | string | yes | kebab-case (`^[a-z0-9]+(-[a-z0-9]+)*$`), unique across the library, used as the filename |
+| `title` | string | yes | display title |
+| `difficulty` | `"easy" \| "medium" \| "hard"` | yes | |
+| `tags` | string[] | no | free-form; used for filtering |
+| `statement` | string | no | **markdown** (rendered with marked.js) |
+| `constraints` | string | no | plain text, shown verbatim |
+| `entry_point` | string | yes | must be a valid Python identifier; the function tests call |
+| `template` | string | yes | starter code shown in the editor; **must contain `def <entry_point>(`** |
+| `examples` | TestCase[] | no | visible tests — what **Run** executes |
+| `hidden_tests` | TestCase[] | no | what **Submit** adds on top of examples |
+| `hints` | string[] | no | shown in a collapsible section |
+| `editorial` | string \| null | no | markdown; revealed in the UI only after solving |
+| `reference_solution` | string \| null | no | known-good solution; see self-check below |
+| `limits.time_seconds` | number | no | per-test wall time (default 5, max 120) |
+| `limits.memory_mb` | number \| null | no | best-effort memory cap (default null = off; see caveats) |
+
+### TestCase
+
+| Field | Type | Notes |
+|---|---|---|
+| `input` | object | JSON object of **keyword arguments** passed to `entry_point` |
+| `output` | any JSON value | expected return value |
+| `explanation` | string \| null | optional, shown under examples |
+
+## Test semantics
+
+- The runner calls `entry_point(**input)` and compares the return value to
+  `output` using **structural JSON equality**:
+  - lists are ordered and element-wise compared
+  - dicts ignore key order
+  - **booleans are not numbers**: `true != 1`, recursively (`[true] != [1]`)
+- Results must be JSON-serializable. Returning a `set` or custom object
+  yields a `not_serializable` status (with a `repr` for debugging) instead of
+  a silent pass.
+- Solution `print` output is captured per test and displayed, never mixed
+  into the result protocol.
+- Per-test timeout is `limits.time_seconds` (SIGALRM inside the harness);
+  exceeding it marks the test `tle`. A wall-clock backstop covers the whole
+  run.
+
+## Pre-imported modules (the prelude)
+
+Every solution runs with this prelude exec'd into its namespace first, so
+these names are available **without explicit imports** (in the editor, in
+`lc solve`, `lc expect`, and under the Docker executor alike):
+
+```python
+import bisect, collections, heapq, itertools, math, re, string, sys
+from collections import Counter, OrderedDict, defaultdict, deque, namedtuple
+from functools import cache, cmp_to_key, lru_cache, partial, reduce
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, Union
+```
+
+Notes:
+
+- Explicit imports (`from collections import defaultdict`) still work — and
+  are more portable if a solution gets copied to another judge. Both styles
+  are fine; the UI lists the prelude under "Pre-imported in the execution
+  environment" on each problem page.
+- The prelude does **not** raise the recursion limit. For deep recursive
+  solutions, call `sys.setrecursionlimit(...)` yourself (`sys` is imported).
+- The prelude is defined in `lc/harness.py` (`PRELUDE`) and exposed via
+  `GET /api/schema` (`prelude` field) — one source of truth.
+
+## Resource limits — caveats
+
+- **Time** limits are reliably enforced (per-test alarm + wall-clock backstop).
+- **Memory** limits use `RLIMIT_AS`, which **macOS does not enforce** (the
+  syscall fails there). The harness tries anyway and degrades gracefully;
+  inside the optional Docker executor (`--executor docker` /
+  `LC_EXECUTOR=docker`) the container's `--memory` cap *is* enforced.
+  For local use, treat memory_mb as documentation, not a guarantee.
+
+## The reference-solution self-check
+
+`reference_solution` is optional but strongly recommended — especially for
+problems authored by an LLM. `lc validate` (and the authoring UI's **Verify
+test cases** button) runs it against *every* example and hidden test. If the
+reference disagrees with an expected output, validation fails with the exact
+location. This catches the most common authoring bug: hand- or
+model-written expected outputs that don't match reality.
+
+If a problem legitimately has multiple valid answers (e.g., "return *any*
+index pair"), don't encode a single expected output — pick a canonical
+problem variant, or wait for custom-validator support (planned, v2).
+
+## Authoring workflow with an agent
+
+See `AGENTS.md` in the repo root. Short version:
+
+1. `lc schema` → paste into a chatbot, or let an agent read it
+2. draft the JSON (solution-first: write the reference solution, derive
+   expected outputs with `lc expect`)
+3. `lc validate your-file.json` → fix reported errors → repeat
+4. `lc import your-file.json`

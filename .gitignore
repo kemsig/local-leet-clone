@@ -1,0 +1,15 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Runtime state: imported problems, saved solutions, progress.
+# Use `lc export` to share/backup problems; remove this line to version
+# your problem library in git instead.
+data/
+
+# Misc
+.DS_Store
+nohup.out

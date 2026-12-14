@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>leetcode-local</title>
+  <script>
+    // Apply the saved theme before first paint (no flash of the wrong theme).
+    (function () {
+      try {
+        var t = localStorage.getItem("lc-theme");
+        if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+      } catch (e) { /* storage unavailable */ }
+    })();
+  </script>
+  <link rel="stylesheet" href="vendor/codemirror.min.css">
+  <link rel="stylesheet" href="vendor/material-darker.min.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="#/">leetcode<span>-local</span></a>
+    <nav>
+      <a href="#/">Problems</a>
+      <a href="#/author/new">New problem</a>
+    </nav>
+    <button id="theme-toggle" class="btn ghost theme-toggle" type="button"
+            aria-label="Toggle color theme" title="Toggle light/dark">☀</button>
+  </header>
+
+  <main>
+    <!-- Problem list -->
+    <section id="view-list" class="view">
+      <div class="toolbar">
+        <select id="filter-difficulty">
+          <option value="">all difficulties</option>
+          <option value="easy">easy</option>
+          <option value="medium">medium</option>
+          <option value="hard">hard</option>
+        </select>
+        <select id="filter-tag">
+          <option value="">all tags</option>
+        </select>
+        <select id="filter-status">
+          <option value="">all statuses</option>
+          <option value="unsolved">unsolved</option>
+          <option value="solved">solved</option>
+          <option value="attempted">attempted</option>
+        </select>
+        <input id="filter-search" type="search" placeholder="search id / title / tag…">
+        <span id="list-count" class="muted"></span>
+      </div>
+      <table id="problem-table">
+        <thead>
+          <tr><th>id</th><th>title</th><th>difficulty</th><th>status</th><th>tags</th></tr>
+        </thead>
+        <tbody id="problem-rows"></tbody>
+      </table>
+      <p id="list-empty" class="muted empty-note" hidden>
+        No problems yet. Import a pack with
+        <code>lc import examples/two-sum.json</code> or
+        <a href="#/author/new">create one</a>.
+      </p>
+    </section>
+
+    <!-- Problem solving -->
+    <section id="view-problem" class="view">
+      <div class="problem-layout">
+        <div id="problem-statement" class="pane"></div>
+        <div class="pane editor-pane">
+          <div class="editor-toolbar">
+            <button id="btn-run" class="btn">Run</button>
+            <button id="btn-submit" class="btn primary">Submit</button>
+            <button id="btn-save" class="btn" title="Save solution (Cmd/Ctrl+S)">Save</button>
+            <button id="btn-reset" class="btn ghost">Reset to template</button>
+            <span class="spacer"></span>
+            <a id="link-author" class="btn ghost" href="#">Edit problem</a>
+          </div>
+          <div id="problem-editor"></div>
+          <details id="prelude-note" class="prelude-note" hidden>
+            <summary>Pre-imported in the execution environment</summary>
+            <pre class="code-block" id="prelude-code"></pre>
+          </details>
+          <div id="problem-results"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Authoring -->
+    <section id="view-author" class="view">
+      <div id="author-root"></div>
+    </section>
+  </main>
+
+  <script src="vendor/codemirror.min.js"></script>
+  <script src="vendor/matchbrackets.min.js"></script>
+  <script src="vendor/python.min.js"></script>
+  <script src="vendor/javascript.min.js"></script>
+  <script src="vendor/marked.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

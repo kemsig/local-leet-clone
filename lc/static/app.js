@@ -1,0 +1,795 @@
+/* leetcode-local SPA — vanilla JS, hash routing, no build step. */
+"use strict";
+
+/* ------------------------------ helpers ------------------------------ */
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[c]));
+}
+
+function fmtJson(v) {
+  try { return JSON.stringify(v, null, 1); } catch { return String(v); }
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
+  let body = null;
+  try { body = await res.json(); } catch { /* empty body */ }
+  if (!res.ok) {
+    const detail = body && body.detail;
+    let msg = `HTTP ${res.status}`;
+    if (typeof detail === "string") msg = detail;
+    else if (detail && detail.errors) msg = detail.errors.map((e) => `${e.path || "<root>"}: ${e.message}`).join("\n");
+    const err = new Error(msg);
+    err.errors = (detail && detail.errors) || [];
+    err.status = res.status;
+    throw err;
+  }
+  return body;
+}
+
+function difficultyBadge(diff) {
+  return `<span class="badge difficulty-${esc(diff)}">${esc(diff)}</span>`;
+}
+
+/* ------------------------------ theme ------------------------------ */
+
+function currentCmTheme() {
+  return document.documentElement.dataset.theme === "light" ? "default" : "material-darker";
+}
+
+/** CodeMirror options for the current theme; `extra` merges over the base. */
+function editorOptions(extra = {}) {
+  return {
+    ...CM_DEFAULTS,
+    theme: currentCmTheme(),
+    extraKeys: { ...CM_DEFAULTS.extraKeys, ...extra },
+  };
+}
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  try { localStorage.setItem("lc-theme", theme); } catch { /* private mode */ }
+  const cmTheme = theme === "light" ? "default" : "material-darker";
+  for (const ed of [problemEditor, authorEditors.template, authorEditors.reference, authorJsonEditor]) {
+    if (ed) ed.setOption("theme", cmTheme);
+  }
+  syncThemeToggle();
+}
+
+function syncThemeToggle() {
+  const btn = $("#theme-toggle");
+  if (!btn) return;
+  const light = document.documentElement.dataset.theme === "light";
+  btn.textContent = light ? "☾" : "☀";
+  btn.title = light ? "Switch to dark mode" : "Switch to light mode";
+}
+
+/* ------------------------------ routing ------------------------------ */
+
+const views = {
+  list: $("#view-list"),
+  problem: $("#view-problem"),
+  author: $("#view-author"),
+};
+
+let activeView = null;
+
+function showView(name) {
+  for (const [key, el] of Object.entries(views)) {
+    el.classList.toggle("active", key === name);
+  }
+  activeView = name;
+  if (name === "problem" && problemEditor) problemEditor.refresh();
+  if (name === "author") refreshAuthorEditors();
+}
+
+function route() {
+  const hash = location.hash || "#/";
+  let m;
+  if ((m = hash.match(/^#\/problem\/(.+)$/))) return showProblem(decodeURIComponent(m[1]));
+  if ((m = hash.match(/^#\/author(?:\/(.+))?$/))) {
+    const id = m[1] && m[1] !== "new" ? decodeURIComponent(m[1]) : null;
+    return showAuthor(id);
+  }
+  return showList();
+}
+
+window.addEventListener("hashchange", route);
+
+/* ------------------------------ list view ------------------------------ */
+
+let listCache = [];
+
+async function showList() {
+  showView("list");
+  try {
+    const data = await api("/api/problems");
+    listCache = data.problems;
+  } catch (err) {
+    $("#problem-rows").innerHTML = "";
+    $("#list-count").textContent = "";
+    $("#list-empty").hidden = false;
+    $("#list-empty").textContent = `Failed to load problems: ${err.message}`;
+    return;
+  }
+  populateTagFilter();
+  renderList();
+  $("#filter-difficulty").onchange = renderList;
+  $("#filter-tag").onchange = renderList;
+  $("#filter-status").onchange = renderList;
+  $("#filter-search").oninput = renderList;
+}
+
+function populateTagFilter() {
+  const sel = $("#filter-tag");
+  const current = sel.value;
+  const tags = [...new Set(listCache.flatMap((p) => p.tags))].sort();
+  sel.innerHTML = '<option value="">all tags</option>' +
+    tags.map((t) => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
+  if (tags.includes(current)) sel.value = current;
+}
+
+function statusBadge(state) {
+  if (state.solved) return '<span class="badge solved">solved</span>';
+  if (state.attempts > 0) {
+    return `<span class="badge attempted">${state.attempts} attempt${state.attempts === 1 ? "" : "s"}</span>`;
+  }
+  return '<span class="badge">new</span>';
+}
+
+function renderList() {
+  const diff = $("#filter-difficulty").value;
+  const tag = $("#filter-tag").value;
+  const status = $("#filter-status").value;
+  const q = $("#filter-search").value.trim().toLowerCase();
+
+  const rows = listCache.filter((p) => {
+    if (diff && p.difficulty !== diff) return false;
+    if (tag && !p.tags.includes(tag)) return false;
+    if (status === "solved" && !p.state.solved) return false;
+    if (status === "unsolved" && p.state.solved) return false;
+    if (status === "attempted" && (p.state.solved || p.state.attempts === 0)) return false;
+    if (q && !(p.id.toLowerCase().includes(q) || p.title.toLowerCase().includes(q) ||
+               p.tags.some((t) => t.toLowerCase().includes(q)))) return false;
+    return true;
+  });
+
+  $("#problem-rows").innerHTML = rows.map((p) => `
+    <tr data-id="${esc(p.id)}">
+      <td class="id">${esc(p.id)}</td>
+      <td>${esc(p.title)}</td>
+      <td>${difficultyBadge(p.difficulty)}</td>
+      <td>${statusBadge(p.state)}</td>
+      <td>${p.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join("")}</td>
+    </tr>`).join("");
+
+  $$("#problem-rows tr").forEach((tr) => {
+    tr.onclick = () => { location.hash = `#/problem/${encodeURIComponent(tr.dataset.id)}`; };
+  });
+
+  $("#list-count").textContent = `${rows.length} / ${listCache.length} problems`;
+  $("#list-empty").hidden = listCache.length > 0;
+  $("#problem-table").style.display = rows.length ? "" : "none";
+}
+
+/* ---------------------------- problem view ---------------------------- */
+
+let problemEditor = null;
+let currentDetail = null;
+let schemaCache = null;
+
+async function fillPreludeNote() {
+  if (schemaCache === null) {
+    try {
+      schemaCache = await api("/api/schema");
+    } catch {
+      return;
+    }
+  }
+  const note = $("#prelude-note");
+  if (note && schemaCache.prelude) {
+    $("#prelude-code").textContent = schemaCache.prelude;
+    note.hidden = false;
+  }
+}
+
+async function showProblem(id) {
+  showView("problem");
+  let data;
+  try {
+    data = await api(`/api/problems/${encodeURIComponent(id)}`);
+  } catch (err) {
+    $("#problem-statement").innerHTML = `<p class="muted">${esc(err.message)}</p>`;
+    return;
+  }
+  currentDetail = data;
+  const { problem, state } = data;
+
+  renderStatement(problem, state);
+
+  if (!problemEditor) {
+    problemEditor = CodeMirror($("#problem-editor"), editorOptions({
+      "Cmd-S": () => saveSolution(),
+      "Ctrl-S": () => saveSolution(),
+    }));
+  }
+
+  let code = problem.template;
+  if (data.has_solution) {
+    try {
+      const sol = await api(`/api/problems/${encodeURIComponent(id)}/solution`);
+      if (sol.exists && sol.code != null) code = sol.code;
+    } catch { /* fall back to template */ }
+  }
+  problemEditor.setValue(code);
+  problemEditor.refresh();
+  $("#problem-results").innerHTML = "";
+  fillPreludeNote();
+
+  $("#btn-run").onclick = () => doRun(false);
+  $("#btn-submit").onclick = () => doRun(true);
+  $("#btn-save").onclick = () => saveSolution();
+  $("#btn-reset").onclick = () => {
+    if (confirm("Replace the editor with the starter template?")) {
+      problemEditor.setValue(problem.template);
+    }
+  };
+  $("#link-author").href = `#/author/${encodeURIComponent(problem.id)}`;
+}
+
+function renderStatement(problem, state) {
+  let html = `<h2>${esc(problem.title)}</h2>`;
+  html += `<div class="badges">${difficultyBadge(problem.difficulty)}` +
+    problem.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join("") + `</div>`;
+  html += `<div class="statement-md">${marked.parse(problem.statement || "")}</div>`;
+
+  if (problem.constraints) {
+    html += `<h3>Constraints</h3><pre class="constraints">${esc(problem.constraints)}</pre>`;
+  }
+
+  html += `<h3>Examples</h3>`;
+  if (!problem.examples.length) {
+    html += `<p class="muted">No example test cases.</p>`;
+  }
+  problem.examples.forEach((tc, i) => {
+    html += `<div class="example-card">
+      <div><span class="muted">Input:</span> <code>${esc(fmtJson(tc.input))}</code></div>
+      <div><span class="muted">Output:</span> <code>${esc(fmtJson(tc.output))}</code></div>
+      ${tc.explanation ? `<div class="muted">${esc(tc.explanation)}</div>` : ""}
+    </div>`;
+  });
+
+  if (problem.hints.length) {
+    html += `<details><summary>Hints (${problem.hints.length})</summary><ul>` +
+      problem.hints.map((h) => `<li>${esc(h)}</li>`).join("") + `</ul></details>`;
+  }
+
+  if (state.solved) {
+    if (problem.editorial) {
+      html += `<details><summary>Editorial</summary>` +
+        `<div class="statement-md">${marked.parse(problem.editorial)}</div></details>`;
+    }
+    if (problem.reference_solution) {
+      html += `<details><summary>Reference solution</summary>` +
+        `<pre class="code-block">${esc(problem.reference_solution)}</pre></details>`;
+    }
+  } else {
+    html += `<p class="muted locked">Editorial &amp; reference solution unlock after solving.</p>`;
+  }
+
+  $("#problem-statement").innerHTML = html;
+}
+
+const STATUS_ICONS = {
+  passed: "✓", failed: "✗", error: "!", tle: "⏱", timeout: "⏱", not_serializable: "?",
+};
+
+function renderReport(report) {
+  const el = $("#problem-results");
+  if (report.fatal) {
+    el.innerHTML = `<div class="summary bad">Fatal error</div>` +
+      `<pre class="traceback">${esc(report.fatal_traceback || report.fatal)}</pre>`;
+    return;
+  }
+  const passed = report.results.filter((r) => r.status === "passed").length;
+  const total = report.results.length;
+  const accepted = report.all_passed;
+
+  let html = `<div class="summary ${accepted ? "good" : "bad"}">` +
+    (accepted ? "Accepted ✓" : `${passed} / ${total} passed`) +
+    ` <span class="muted">· ${Math.round(report.total_ms)} ms</span>` +
+    (accepted && report.solved ? ` <span class="muted">· marked solved</span>` : "") +
+    `</div><div class="results-list">`;
+
+  for (const r of report.results) {
+    const icon = STATUS_ICONS[r.status] || "•";
+    html += `<div class="result-row ${esc(r.status)}">
+      <div class="result-head">
+        <span class="status-icon">${icon}</span>${esc(r.label)}
+        <span class="badge status-${esc(r.status)}">${esc(r.status.replace(/_/g, " "))}</span>
+        ${r.runtime_ms != null ? `<span class="muted">${r.runtime_ms} ms</span>` : ""}
+      </div>`;
+    if (r.status === "failed") {
+      html += `<div class="result-detail">
+        <div><span class="muted">input</span><pre>${esc(fmtJson(r.input))}</pre></div>
+        <div><span class="muted">expected</span><pre>${esc(fmtJson(r.expected))}</pre></div>
+        <div><span class="muted">actual</span><pre>${esc(r.actual_repr != null ? r.actual_repr : fmtJson(r.actual))}</pre></div>
+      </div>`;
+    }
+    if (r.error) {
+      html += `<div class="result-detail"><pre class="traceback">${esc(r.error)}</pre></div>`;
+    }
+    if (r.traceback && r.status !== "failed") {
+      html += `<div class="result-detail"><pre class="traceback">${esc(r.traceback)}</pre></div>`;
+    }
+    if (r.stdout) {
+      html += `<div class="result-detail"><span class="muted">stdout</span><pre>${esc(r.stdout)}</pre></div>`;
+    }
+    html += `</div>`;
+  }
+  el.innerHTML = html + "</div>";
+}
+
+async function saveSolution() {
+  if (!currentDetail) return;
+  const btn = $("#btn-save");
+  try {
+    await api(`/api/problems/${encodeURIComponent(currentDetail.problem.id)}/solution`, {
+      method: "PUT",
+      body: JSON.stringify({ code: problemEditor.getValue() }),
+    });
+    if (btn) {
+      btn.textContent = "Saved ✓";
+      setTimeout(() => { btn.textContent = "Save"; }, 1200);
+    }
+  } catch (err) {
+    $("#problem-results").innerHTML =
+      `<div class="summary bad">Save failed</div><pre class="traceback">${esc(err.message)}</pre>`;
+  }
+}
+
+async function doRun(submit) {
+  if (!currentDetail) return;
+  const btnRun = $("#btn-run");
+  const btnSubmit = $("#btn-submit");
+  const code = problemEditor.getValue();
+  btnRun.disabled = btnSubmit.disabled = true;
+  $("#problem-results").innerHTML =
+    `<div class="running">Running ${submit ? "all tests (examples + hidden)" : "examples"}…</div>`;
+  try {
+    const pid = encodeURIComponent(currentDetail.problem.id);
+    const report = await api(`/api/problems/${pid}/${submit ? "submit" : "run"}`, {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    });
+    renderReport(report);
+    if (report.solved && !currentDetail.state.solved) {
+      currentDetail = await api(`/api/problems/${pid}`);
+      renderStatement(currentDetail.problem, currentDetail.state);
+    }
+  } catch (err) {
+    $("#problem-results").innerHTML =
+      `<div class="summary bad">Request failed</div><pre class="traceback">${esc(err.message)}</pre>`;
+  } finally {
+    btnRun.disabled = btnSubmit.disabled = false;
+  }
+}
+
+/* ---------------------------- author view ---------------------------- */
+
+let authorEditors = {};
+let authorProblem = null; // working copy
+let authorIsNew = false;
+let authorMode = "form"; // "form" | "json"
+let authorJsonText = ""; // serialized problem JSON shown in JSON mode
+let authorJsonEditor = null;
+
+const CM_DEFAULTS = {
+  mode: "python",
+  lineNumbers: true,
+  matchBrackets: true,
+  indentUnit: 4,
+  tabSize: 4,
+  // CodeMirror 5's stock bindings are wrong for Python: Tab (no selection)
+  // inserts a literal "\t" (TabError waiting to happen when mixed with the
+  // template's spaces), and Shift-Tab is bound to smart re-indent instead of
+  // dedent. Fix both here.
+  extraKeys: {
+    Tab: (cm) => {
+      if (cm.somethingSelected()) cm.indentSelection("add");
+      else cm.execCommand("insertSoftTab"); // spaces up to the next tab stop
+    },
+    "Shift-Tab": (cm) => cm.indentSelection("subtract"), // real dedent
+  },
+};
+
+async function showAuthor(idOrNull) {
+  showView("author");
+  authorIsNew = idOrNull === null;
+  try {
+    if (idOrNull) {
+      const data = await api(`/api/problems/${encodeURIComponent(idOrNull)}`);
+      authorProblem = structuredClone(data.problem);
+    } else {
+      authorProblem = await api("/api/scaffold?id=new-problem");
+    }
+  } catch (err) {
+    $("#author-root").innerHTML = `<p class="muted">${esc(err.message)}</p>`;
+    return;
+  }
+  authorMode = "form";
+  authorJsonText = JSON.stringify(authorProblem, null, 2);
+  renderAuthorForm();
+}
+
+function testRowHtml(phase, tc, index) {
+  return `<div class="tc-row" data-phase="${phase}" data-index="${index}">
+    <div class="tc-fields">
+      <div>
+        <label>input (JSON object)</label>
+        <textarea class="tc-input" spellcheck="false">${esc(fmtJson(tc.input ?? {}))}</textarea>
+      </div>
+      <div>
+        <label>output (JSON)</label>
+        <textarea class="tc-output" spellcheck="false">${esc(fmtJson(tc.output ?? null))}</textarea>
+      </div>
+      <div class="tc-explanation-field">
+        <label>explanation (optional)</label>
+        <input class="tc-explanation" type="text" value="${esc(tc.explanation ?? "")}">
+      </div>
+    </div>
+    <button class="btn ghost tc-remove" title="remove test case">✕</button>
+  </div>`;
+}
+
+function renderAuthorForm() {
+  const p = authorProblem;
+  const root = $("#author-root");
+  root.innerHTML = `
+  <div class="author-form">
+    <div class="author-head">
+      <h2>${authorIsNew ? "New problem" : `Edit: ${esc(p.id)}`}</h2>
+      <div class="mode-toggle" role="group" aria-label="Editor mode">
+        <button id="mode-form" type="button" class="btn${authorMode === "form" ? " active" : ""}">Form</button>
+        <button id="mode-json" type="button" class="btn${authorMode === "json" ? " active" : ""}">JSON</button>
+      </div>
+    </div>
+    <div id="author-form-body"${authorMode === "json" ? " hidden" : ""}>
+    <div class="form-grid">
+      <div class="field">
+        <label>id (kebab-case)</label>
+        <input id="author-id" type="text" value="${esc(p.id)}" ${authorIsNew ? "" : "disabled"}>
+        ${authorIsNew ? "" : '<div class="hint">ids cannot be changed after creation</div>'}
+      </div>
+      <div class="field">
+        <label>title</label>
+        <input id="author-title" type="text" value="${esc(p.title)}">
+      </div>
+      <div class="field">
+        <label>difficulty</label>
+        <select id="author-difficulty">
+          ${["easy", "medium", "hard"].map((d) =>
+            `<option value="${d}" ${p.difficulty === d ? "selected" : ""}>${d}</option>`).join("")}
+        </select>
+      </div>
+      <div class="field">
+        <label>tags (comma-separated)</label>
+        <input id="author-tags" type="text" value="${esc(p.tags.join(", "))}">
+      </div>
+      <div class="field full">
+        <label>statement (markdown)</label>
+        <textarea id="author-statement" rows="8" spellcheck="false">${esc(p.statement)}</textarea>
+      </div>
+      <div class="field full">
+        <label>constraints</label>
+        <textarea id="author-constraints" rows="3" spellcheck="false">${esc(p.constraints)}</textarea>
+      </div>
+      <div class="field">
+        <label>entry point (function name)</label>
+        <input id="author-entry" type="text" value="${esc(p.entry_point)}">
+      </div>
+      <div class="field">
+        <label>limits</label>
+        <div style="display:flex;gap:8px;align-items:center">
+          <input id="author-time" type="number" step="0.5" min="0.5" max="120" value="${p.limits.time_seconds}" style="width:90px" title="time per test (seconds)">
+          <input id="author-memory" type="number" step="32" min="32" value="${p.limits.memory_mb ?? ""}" style="width:110px" placeholder="MB (blank=off)">
+        </div>
+        <div class="hint">seconds per test · memory MB (best-effort; macOS can't enforce)</div>
+      </div>
+      <div class="field full">
+        <label>template (starter code — must define the entry point)</label>
+        <div class="author-cm" id="author-template-cm"></div>
+      </div>
+      <div class="field full">
+        <fieldset class="tests">
+          <legend>Examples (visible; run by "Run")</legend>
+          <div id="tc-examples">
+            ${p.examples.map((tc, i) => testRowHtml("examples", tc, i)).join("")}
+          </div>
+          <button class="btn ghost" id="add-example">+ Add example</button>
+        </fieldset>
+      </div>
+      <div class="field full">
+        <fieldset class="tests">
+          <legend>Hidden tests (run on "Submit" only)</legend>
+          <div id="tc-hidden">
+            ${p.hidden_tests.map((tc, i) => testRowHtml("hidden", tc, i)).join("")}
+          </div>
+          <button class="btn ghost" id="add-hidden">+ Add hidden test</button>
+        </fieldset>
+      </div>
+      <div class="field full">
+        <label>hints (one per line)</label>
+        <textarea id="author-hints" rows="3">${esc(p.hints.join("\n"))}</textarea>
+      </div>
+      <div class="field full">
+        <label>editorial (markdown, revealed after solving)</label>
+        <textarea id="author-editorial" rows="4" spellcheck="false">${esc(p.editorial ?? "")}</textarea>
+      </div>
+      <div class="field full">
+        <label>reference solution (optional — validator runs it against all tests)</label>
+        <div class="author-cm" id="author-reference-cm"></div>
+      </div>
+    </div>
+    </div>
+    <div id="author-json-body"${authorMode === "form" ? " hidden" : ""}>
+      <p class="muted json-hint">
+        Paste or edit the problem JSON directly — a single problem object
+        (use <code>lc import</code> for packs). Saving validates it against the schema.
+      </p>
+      <div id="author-json-cm"></div>
+    </div>
+    <div class="author-actions">
+      <button class="btn primary" id="author-save">${authorIsNew ? "Create" : "Save"}</button>
+      <button class="btn" id="author-validate">Validate</button>
+      <button class="btn" id="author-verify">Verify test cases</button>
+      <span class="spacer"></span>
+      ${authorIsNew ? "" : '<button class="btn danger" id="author-delete">Delete</button>'}
+      <button class="btn ghost" id="author-cancel">Cancel</button>
+    </div>
+    <div id="author-messages"></div>
+  </div>`;
+
+  // CodeMirror instances (recreated per render; cheap for a local tool)
+  authorEditors.template = CodeMirror($("#author-template-cm"), editorOptions());
+  authorEditors.template.setValue(p.template || "");
+  authorEditors.reference = CodeMirror($("#author-reference-cm"), editorOptions());
+  authorEditors.reference.setValue(p.reference_solution || "");
+
+  if (authorMode === "json") {
+    authorJsonEditor = CodeMirror(
+      $("#author-json-cm"),
+      editorOptions({
+        mode: { name: "javascript", json: true },
+        indentUnit: 2,
+        lineWrapping: true,
+      })
+    );
+    authorJsonEditor.setValue(authorJsonText);
+  } else {
+    authorJsonEditor = null;
+  }
+  $("#mode-form").onclick = () => switchAuthorMode("form");
+  $("#mode-json").onclick = () => switchAuthorMode("json");
+
+  // test case rows
+  $("#add-example").onclick = () => addTestRow("examples");
+  $("#add-hidden").onclick = () => addTestRow("hidden");
+  wireTestRowButtons();
+
+  $("#author-save").onclick = saveAuthorProblem;
+  $("#author-validate").onclick = () => authorCheck("/api/validate", "Validation passed — no errors.");
+  $("#author-verify").onclick = () => authorCheck("/api/verify", "Reference solution passes all test cases.");
+  $("#author-cancel").onclick = () => {
+    location.hash = authorIsNew ? "#/" : `#/problem/${encodeURIComponent(authorProblem.id)}`;
+  };
+  const delBtn = $("#author-delete");
+  if (delBtn) {
+    delBtn.onclick = async () => {
+      const id = authorProblem.id;
+      if (!confirm(`Delete problem '${id}' (and its saved solution/progress)?`)) return;
+      try {
+        await api(`/api/problems/${encodeURIComponent(id)}`, { method: "DELETE" });
+        location.hash = "#/";
+        showList();
+      } catch (err) {
+        showAuthorMessages([{ path: "", message: err.message }], false);
+      }
+    };
+  }
+
+  refreshAuthorEditors();
+}
+
+function wireTestRowButtons() {
+  $$(".tc-remove").forEach((btn) => {
+    btn.onclick = () => btn.closest(".tc-row").remove();
+  });
+}
+
+function addTestRow(phase) {
+  const container = $(phase === "examples" ? "#tc-examples" : "#tc-hidden");
+  const index = container.children.length;
+  container.insertAdjacentHTML("beforeend", testRowHtml(phase, {}, index));
+  wireTestRowButtons();
+  const row = container.lastElementChild;
+  $(".tc-input", row).focus();
+}
+
+function refreshAuthorEditors() {
+  if (activeView === "author") {
+    for (const ed of [authorEditors.template, authorEditors.reference, authorJsonEditor]) {
+      if (ed) ed.refresh();
+    }
+  }
+}
+
+/** Switch between the form and JSON editing modes, carrying state across. */
+function switchAuthorMode(mode) {
+  if (mode === authorMode) return;
+  if (mode === "json") {
+    let obj;
+    try {
+      obj = collectAuthorProblem();
+    } catch (e) {
+      showAuthorMessages([{ path: "", message: e.message }], false);
+      return;
+    }
+    authorJsonText = JSON.stringify(obj, null, 2);
+    authorMode = "json";
+    renderAuthorForm();
+  } else {
+    let parsed;
+    try {
+      parsed = JSON.parse(authorJsonEditor ? authorJsonEditor.getValue() : authorJsonText);
+    } catch (e) {
+      showAuthorMessages([{ path: "", message: `invalid JSON: ${e.message}` }], false);
+      return;
+    }
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      showAuthorMessages(
+        [{ path: "", message: "expected a single problem object" }], false
+      );
+      return;
+    }
+    authorProblem = parsed;
+    authorJsonText = JSON.stringify(parsed, null, 2);
+    authorMode = "form";
+    renderAuthorForm();
+  }
+}
+
+/** Current problem object from whichever editing mode is active. */
+function authorProblemFromUi() {
+  if (authorMode === "json") {
+    const raw = authorJsonEditor ? authorJsonEditor.getValue() : authorJsonText;
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (e) {
+      throw new Error(`JSON mode — invalid JSON: ${e.message}`);
+    }
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error(
+        "JSON mode — expected a single problem object (use lc import for packs)"
+      );
+    }
+    return parsed;
+  }
+  return collectAuthorProblem();
+}
+
+function collectAuthorProblem() {
+  const rows = $$(".tc-row");
+  const examples = [];
+  const hidden = [];
+  for (const row of rows) {
+    const phase = row.dataset.phase;
+    const inRaw = $(".tc-input", row).value.trim();
+    const outRaw = $(".tc-output", row).value.trim();
+    let input, output;
+    try {
+      input = JSON.parse(inRaw || "{}");
+      if (typeof input !== "object" || input === null || Array.isArray(input)) {
+        throw new Error("input must be a JSON object");
+      }
+    } catch (e) {
+      row.classList.add("invalid");
+      throw new Error(`${phase}[${row.dataset.index}].input — ${e.message}`);
+    }
+    try {
+      output = JSON.parse(outRaw || "null");
+    } catch (e) {
+      row.classList.add("invalid");
+      throw new Error(`${phase}[${row.dataset.index}].output — ${e.message}`);
+    }
+    const explanation = $(".tc-explanation", row).value.trim();
+    const tc = { input, output };
+    if (explanation) tc.explanation = explanation;
+    (phase === "examples" ? examples : hidden).push(tc);
+  }
+
+  return {
+    id: $("#author-id").value.trim(),
+    title: $("#author-title").value.trim(),
+    difficulty: $("#author-difficulty").value,
+    tags: $("#author-tags").value.split(",").map((s) => s.trim()).filter(Boolean),
+    statement: $("#author-statement").value,
+    constraints: $("#author-constraints").value,
+    entry_point: $("#author-entry").value.trim(),
+    template: authorEditors.template.getValue(),
+    examples,
+    hidden_tests: hidden,
+    hints: $("#author-hints").value.split("\n").map((s) => s.trim()).filter(Boolean),
+    editorial: $("#author-editorial").value.trim() || null,
+    reference_solution: authorEditors.reference.getValue().trim() || null,
+    limits: {
+      time_seconds: parseFloat($("#author-time").value) || 5,
+      memory_mb: $("#author-memory").value.trim() === "" ? null : parseInt($("#author-memory").value, 10),
+    },
+  };
+}
+
+function showAuthorMessages(errors, valid, note) {
+  const el = $("#author-messages");
+  if (valid) {
+    el.innerHTML = `<div class="ok-panel">${esc(note || "OK")}</div>`;
+    return;
+  }
+  el.innerHTML = `<div class="errors-panel"><h4>${errors.length} error${errors.length === 1 ? "" : "s"}</h4><ul>` +
+    errors.map((e) => `<li><strong>${esc(e.path || "<root>")}</strong>: ${esc(e.message)}</li>`).join("") +
+    `</ul></div>`;
+}
+
+async function authorCheck(endpoint, okNote) {
+  let problem;
+  try {
+    problem = authorProblemFromUi();
+  } catch (e) {
+    showAuthorMessages([{ path: "", message: e.message }], false);
+    return;
+  }
+  try {
+    const res = await api(endpoint, { method: "POST", body: JSON.stringify(problem) });
+    showAuthorMessages(res.errors || [], res.valid, okNote);
+  } catch (err) {
+    showAuthorMessages(err.errors || [{ path: "", message: err.message }], false);
+  }
+}
+
+async function saveAuthorProblem() {
+  let problem;
+  try {
+    problem = authorProblemFromUi();
+  } catch (e) {
+    showAuthorMessages([{ path: "", message: e.message }], false);
+    return;
+  }
+  $$(".tc-row").forEach((r) => r.classList.remove("invalid"));
+  try {
+    if (authorIsNew) {
+      await api("/api/problems", { method: "POST", body: JSON.stringify(problem) });
+    } else {
+      await api(`/api/problems/${encodeURIComponent(problem.id)}`, {
+        method: "PUT", body: JSON.stringify(problem),
+      });
+    }
+    location.hash = `#/problem/${encodeURIComponent(problem.id)}`;
+  } catch (err) {
+    showAuthorMessages(err.errors || [{ path: "", message: err.message }], false);
+  }
+}
+
+/* ------------------------------ boot ------------------------------ */
+
+$("#theme-toggle").onclick = () => {
+  applyTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
+};
+syncThemeToggle();
+route();

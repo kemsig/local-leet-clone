@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "leetcode-local"
+version = "0.1.0"
+description = "A local, offline LeetCode clone for Python 3 with agent-friendly problem authoring"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "pydantic>=2.7",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "httpx>=0.27",
+]
+
+[project.scripts]
+lc = "lc.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["lc*"]
+
+[tool.setuptools.package-data]
+lc = ["static/**/*", "harness.py"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
