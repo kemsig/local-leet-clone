@@ -23,7 +23,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from .schema import Problem
+from .schema import Problem, Submission
 
 
 class ProblemState(BaseModel):
@@ -68,6 +68,7 @@ class Store:
         self.root = Path(data_dir)
         self.problems_dir = self.root / "problems"
         self.solutions_dir = self.root / "solutions"
+        self.submissions_dir = self.root / "submissions"
         self.state_path = self.root / "state.json"
         self._state_lock = threading.Lock()
 
@@ -114,15 +115,18 @@ class Store:
         return self.problem_path(problem.id)
 
     def delete_problem(self, problem_id: str) -> bool:
-        """Delete problem + solution + state entry. Returns True if a problem file existed."""
+        """Delete problem + solution + submissions + state entry.
+
+        Returns True if a problem file existed.
+        """
         existed = False
         path = self.problem_path(problem_id)
         if path.is_file():
             path.unlink()
             existed = True
-        sol = self.solution_path(problem_id)
-        if sol.is_file():
-            sol.unlink()
+        for p in (self.solution_path(problem_id), self.submissions_path(problem_id)):
+            if p.is_file():
+                p.unlink()
         with self._state_lock:
             state = self._load_state()
             if problem_id in state.get("problems", {}):
@@ -201,3 +205,57 @@ class Store:
             )
             self._save_state(state)
             return ProblemState.model_validate(entry)
+
+    def update_notes(self, problem_id: str, notes: str) -> ProblemState:
+        with self._state_lock:
+            state = self._load_state()
+            entry = state["problems"].setdefault(
+                problem_id, ProblemState().model_dump()
+            )
+            entry["notes"] = notes
+            self._save_state(state)
+            return ProblemState.model_validate(entry)
+
+    # ------------------------------------------------------------------ submissions
+
+    def submissions_path(self, problem_id: str) -> Path:
+        return self.submissions_dir / f"{problem_id}.json"
+
+    def _read_submissions_raw(self, problem_id: str) -> list[dict]:
+        path = self.submissions_path(problem_id)
+        if not path.is_file():
+            return []
+        try:
+            raw = json.loads(path.read_text("utf-8"))
+        except (json.JSONDecodeError, OSError):
+            return []
+        return [e for e in raw if isinstance(e, dict)] if isinstance(raw, list) else []
+
+    def list_submissions(self, problem_id: str) -> list[Submission]:
+        """All submissions for a problem, newest first. Corrupt entries skipped."""
+        subs = []
+        for raw in self._read_submissions_raw(problem_id):
+            try:
+                subs.append(Submission.model_validate(raw))
+            except Exception:  # noqa: BLE001 - keep history usable
+                continue
+        subs.sort(key=lambda s: s.number)
+        return list(reversed(subs))
+
+    def add_submission(self, problem_id: str, data: dict) -> Submission:
+        """Append a submission record; assigns number (1-based) and created_at."""
+        with self._state_lock:
+            existing = self._read_submissions_raw(problem_id)
+            number = max(
+                (int(e.get("number", 0)) for e in existing), default=0
+            ) + 1
+            record = {"number": number, "created_at": _utc_now(), **data}
+            sub = Submission.model_validate(record)
+            existing.append(sub.model_dump(mode="json"))
+            _atomic_write_json(self.submissions_path(problem_id), existing)
+            return sub
+
+    def clear_submissions(self, problem_id: str) -> None:
+        path = self.submissions_path(problem_id)
+        if path.is_file():
+            path.unlink()

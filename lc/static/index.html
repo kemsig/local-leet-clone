@@ -66,7 +66,15 @@
     <!-- Problem solving -->
     <section id="view-problem" class="view">
       <div class="problem-layout">
-        <div id="problem-statement" class="pane"></div>
+        <div class="left-column">
+          <div id="problem-statement" class="pane"></div>
+          <div class="pane notes-pane">
+            <h3>Notes</h3>
+            <textarea id="problem-notes" rows="5" spellcheck="false"
+                      placeholder="Approach, complexity, links, things to remember…"></textarea>
+            <div class="notes-bar"><span id="notes-status" class="muted"></span></div>
+          </div>
+        </div>
         <div class="pane editor-pane">
           <div class="editor-toolbar">
             <button id="btn-run" class="btn">Run</button>
@@ -82,6 +90,12 @@
             <pre class="code-block" id="prelude-code"></pre>
           </details>
           <div id="problem-results"></div>
+          <div class="subs-header">
+            <h3>Submissions <span id="subs-count" class="muted"></span></h3>
+            <button id="btn-clear-subs" class="btn ghost" type="button"
+                    title="Clear submission history for this problem">Clear</button>
+          </div>
+          <div id="subs-list"></div>
         </div>
       </div>
     </section>

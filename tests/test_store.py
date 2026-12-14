@@ -91,3 +91,51 @@ def test_corrupt_state_file_is_tolerated(tmp_path):
     store.state_path.write_text("{{{", "utf-8")
     st = store.get_state("anything")
     assert st.attempts == 0
+
+
+def test_notes_roundtrip(tmp_path):
+    store = Store(tmp_path)
+    st = store.update_notes("p1", "hash map, O(n)")
+    assert st.notes == "hash map, O(n)"
+    assert Store(tmp_path).get_state("p1").notes == "hash map, O(n)"
+    # notes survive alongside attempts
+    store.record_attempt("p1")
+    assert store.get_state("p1").notes == "hash map, O(n)"
+
+
+SUB = {"status": "Accepted", "passed": 1, "total": 1, "total_ms": 5.0, "code": "x = 1"}
+
+
+def test_submissions_numbering_and_order(tmp_path):
+    store = Store(tmp_path)
+    s1 = store.add_submission("p1", SUB)
+    s2 = store.add_submission("p1", {**SUB, "status": "Wrong Answer"})
+    assert (s1.number, s2.number) == (1, 2)
+    assert s1.created_at and s2.created_at
+    subs = store.list_submissions("p1")
+    assert [s.number for s in subs] == [2, 1]  # newest first
+    assert subs[0].status == "Wrong Answer"
+    # persists across instances
+    assert [s.number for s in Store(tmp_path).list_submissions("p1")] == [2, 1]
+
+
+def test_submissions_clear_and_delete(tmp_path):
+    store = Store(tmp_path)
+    store.add_submission("p1", SUB)
+    store.save_problem(make_problem("p1"))
+    store.clear_submissions("p1")
+    assert store.list_submissions("p1") == []
+    # numbering restarts after a clear
+    assert store.add_submission("p1", SUB).number == 1
+
+    store.add_submission("p2", SUB)
+    store.save_problem(make_problem("p2"))
+    store.delete_problem("p2")
+    assert not store.submissions_path("p2").exists()
+
+
+def test_corrupt_submissions_file_is_tolerated(tmp_path):
+    store = Store(tmp_path)
+    store.submissions_dir.mkdir(parents=True, exist_ok=True)
+    store.submissions_path("p1").write_text("[not json", "utf-8")
+    assert store.list_submissions("p1") == []

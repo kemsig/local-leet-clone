@@ -200,6 +200,37 @@ def test_import_atomic_on_error(tmp_path, sample_file, capsys):
     assert json.loads(capsys.readouterr().out) == []
 
 
+def test_submissions_command(tmp_path, sample_file, capsys):
+    from lc.store import Store
+
+    data_dir = str(tmp_path / "data")
+    main(["import", str(sample_file), "--data-dir", data_dir])
+    capsys.readouterr()
+
+    store = Store(data_dir)
+    store.add_submission("two-sum", {
+        "status": "Accepted", "passed": 1, "total": 1, "total_ms": 3.0, "code": "x",
+    })
+    store.add_submission("two-sum", {
+        "status": "Wrong Answer", "passed": 0, "total": 1, "total_ms": 4.0, "code": "y",
+    })
+
+    assert main(["submissions", "two-sum", "--data-dir", data_dir]) == 0
+    out = capsys.readouterr().out
+    assert "#2" in out and "Wrong Answer" in out  # newest first
+    assert out.index("#2") < out.index("#1")
+
+    assert main(["submissions", "two-sum", "--data-dir", data_dir, "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload[0]["number"] == 2
+
+    # empty history and unknown problem
+    store.clear_submissions("two-sum")
+    assert main(["submissions", "two-sum", "--data-dir", data_dir]) == 0
+    assert "no submissions" in capsys.readouterr().out
+    assert main(["submissions", "ghost", "--data-dir", data_dir]) == 1
+
+
 def test_schema_command(capsys):
     assert main(["schema"]) == 0
     out = capsys.readouterr().out

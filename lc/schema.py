@@ -91,6 +91,40 @@ class Problem(BaseModel):
         return [*self.examples, *self.hidden_tests]
 
 
+class SubmissionTest(BaseModel):
+    """Compact per-test record stored with a submission."""
+
+    label: str
+    phase: str
+    number: int
+    status: str
+    runtime_ms: float | None = None
+    input: Any = None
+    expected: Any = None
+    actual: Any = None
+    actual_repr: str | None = None
+    error: str | None = None
+
+
+class Submission(BaseModel):
+    """One recorded Submit, stored in ``data/submissions/<id>.json``.
+
+    Only Submits are recorded (like LeetCode); Runs are not. Entries are
+    appended by the store, which assigns ``number`` (per problem, starting
+    at 1) and ``created_at``.
+    """
+
+    number: int
+    created_at: str
+    status: str
+    passed: int
+    total: int
+    total_ms: float
+    code: str
+    fatal: str | None = None
+    tests: list[SubmissionTest] = Field(default_factory=list)
+
+
 SAMPLE_PROBLEM: dict[str, Any] = {
     "id": "two-sum",
     "title": "Two Sum",

@@ -29,6 +29,11 @@ Everything the UI needs (CodeMirror, marked.js) is vendored under
   every Run/Submit** (or via the Save button / Cmd-Ctrl+S) and reloaded the
   next time you open the problem. Editorial & reference solution unlock after
   solving.
+- **Submissions history** — every Submit is recorded (verdict, runtime, the
+  exact code, per-test results); expand entries on the problem page to review
+  past attempts. `lc submissions <id>` shows the same from the CLI.
+- **Notes** — per-problem notes (approach, complexity, links…) autosave as
+  you type, stored with your progress.
 - **Authoring** — the New/Edit problem page has a **Form** editor and a
   **JSON** mode: paste a problem object straight into the JSON editor and hit
   Save — it's validated against the schema on save.
@@ -51,6 +56,7 @@ All commands work as `lc ...` (installed) or `python -m lc ...` (no install).
 | `lc show <id>` | show a problem (`--spoilers` reveals editorial/reference) |
 | `lc solve <id> --code f.py` | run all tests headlessly (does not record progress) |
 | `lc expect --solution f.py --entry fn --input '{...}'` | run one input, print the result JSON — for deriving expected outputs |
+| `lc submissions <id>` | show a problem's submission history (newest first) |
 | `lc export [--out pack.json]` | bundle problems (`--include-solutions`) |
 
 Global: `--data-dir DIR` (or `LC_DATA_DIR`, default `./data`).
@@ -59,9 +65,11 @@ Global: `--data-dir DIR` (or `LC_DATA_DIR`, default `./data`).
 
 ```
 data/
-  problems/<id>.json    one file per problem (git/USB friendly)
-  solutions/<id>.py     saved solutions
-  state.json            progress: solved, attempts, timestamps, best time
+  problems/<id>.json      one file per problem (git/USB friendly)
+  solutions/<id>.py       saved solution (latest Run/Submit or Save button)
+  submissions/<id>.json   submission history — one entry per Submit, with
+                          code, verdict, per-test results (LeetCode-style)
+  state.json              progress: solved, attempts, timestamps, notes
 ```
 
 All writes are atomic; the folder is portable — copy it between machines or

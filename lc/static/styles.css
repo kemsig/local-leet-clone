@@ -175,6 +175,13 @@ td.id { font-family: var(--mono); color: var(--accent); }
   align-items: start;
 }
 
+.left-column {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
 @media (max-width: 1000px) {
   .problem-layout { grid-template-columns: 1fr; }
 }
@@ -343,6 +350,43 @@ pre.code-block {
   white-space: pre;
   overflow-x: auto;
 }
+
+/* ---------- notes & submissions ---------- */
+
+.notes-pane h3 { margin: 0 0 8px; font-size: 15px; color: var(--muted); }
+#problem-notes { width: 100%; min-height: 90px; resize: vertical; font-size: 13.5px; }
+.notes-bar { margin-top: 6px; font-size: 12px; min-height: 16px; }
+
+.subs-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 20px 0 8px;
+}
+.subs-header h3 { margin: 0; font-size: 15px; color: var(--muted); }
+
+.sub-entry {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  margin-bottom: 6px;
+}
+.sub-entry > summary {
+  padding: 7px 12px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  cursor: pointer;
+  font-size: 13.5px;
+  list-style: none;
+}
+.sub-entry > summary::-webkit-details-marker { display: none; }
+.sub-entry > summary:hover { background: var(--panel-2); }
+.sub-num { font-family: var(--mono); color: var(--muted); }
+.sub-body { padding: 4px 12px 12px; }
+.sub-body .result-row { margin-top: 6px; }
+
+.badge.failed { color: var(--red); border-color: var(--red); }
+.badge.warn { color: var(--orange); border-color: var(--orange); }
 
 /* ---------- authoring ---------- */
 

@@ -27,6 +27,46 @@ class CodeBody(BaseModel):
     code: str
 
 
+class NotesBody(BaseModel):
+    notes: str
+
+
+#: per-test status → LeetCode-style submission verdict
+_SUBMISSION_STATUS = {
+    "failed": "Wrong Answer",
+    "tle": "Time Limit Exceeded",
+    "timeout": "Time Limit Exceeded",
+    "error": "Runtime Error",
+    "not_serializable": "Non-serializable Return",
+}
+
+
+def _submission_status(report) -> str:
+    """Verdict for a submission record: first non-passed test decides."""
+    if report.fatal:
+        return "Compile Error" if report.fatal_phase == "compile" else "Runtime Error"
+    for r in report.results:
+        if not r.passed:
+            return _SUBMISSION_STATUS.get(r.status, "Error")
+    return "Accepted"
+
+
+def _compact_test(result) -> dict[str, Any]:
+    """Trim a TestResult down to what's useful for reviewing history."""
+    return {
+        "label": result.spec.label,
+        "phase": result.spec.phase,
+        "number": result.spec.number,
+        "status": result.status,
+        "runtime_ms": result.runtime_ms,
+        "input": result.spec.input,
+        "expected": result.spec.output,
+        "actual": result.actual,
+        "actual_repr": result.actual_repr,
+        "error": result.error,
+    }
+
+
 def _errors_http(errors: list[ValidationError]) -> HTTPException:
     return HTTPException(status_code=422, detail={"errors": [e.to_dict() for e in errors]})
 
@@ -129,6 +169,28 @@ def create_app(data_dir: str | Path) -> FastAPI:
         store.save_solution(pid, body.code)
         return {"saved": True}
 
+    @app.put("/api/problems/{pid}/notes")
+    def put_notes(pid: str, body: NotesBody) -> dict[str, str]:
+        _get_problem_or_404(store, pid)
+        return {"notes": store.update_notes(pid, body.notes).notes}
+
+    # ------------------------------------------------------------- submissions
+
+    @app.get("/api/problems/{pid}/submissions")
+    def get_submissions(pid: str) -> dict[str, Any]:
+        _get_problem_or_404(store, pid)
+        return {
+            "submissions": [
+                s.model_dump(mode="json") for s in store.list_submissions(pid)
+            ]
+        }
+
+    @app.delete("/api/problems/{pid}/submissions")
+    def clear_submissions(pid: str) -> dict[str, str]:
+        _get_problem_or_404(store, pid)
+        store.clear_submissions(pid)
+        return {"cleared": pid}
+
     # --------------------------------------------------------------- run/submit
 
     def _execute(pid: str, code: str, *, hidden: bool) -> dict[str, Any]:
@@ -149,6 +211,20 @@ def create_app(data_dir: str | Path) -> FastAPI:
             time_seconds=problem.limits.time_seconds,
             memory_mb=problem.limits.memory_mb,
         )
+        if hidden:
+            # LeetCode-style: every Submit is recorded in the history
+            store.add_submission(
+                pid,
+                {
+                    "status": _submission_status(report),
+                    "passed": sum(1 for r in report.results if r.passed),
+                    "total": len(report.results),
+                    "total_ms": round(report.total_ms, 3),
+                    "code": code,
+                    "fatal": report.fatal,
+                    "tests": [] if report.fatal else [_compact_test(r) for r in report.results],
+                },
+            )
         solved = store.get_state(pid).solved
         if report.all_passed:
             store.record_solve(pid, report.total_ms)

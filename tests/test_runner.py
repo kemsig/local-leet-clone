@@ -204,3 +204,14 @@ def test_prelude_does_not_shift_solution_traceback_lines():
     report = run(src, "solve", [spec({}, None)])
     assert report.results[0].status == "error"
     assert "line 3" in report.results[0].traceback
+
+
+def test_fatal_phase_is_reported():
+    r = run("def broken(:\n", "broken", [spec({}, None)])
+    assert r.fatal_phase == "compile"
+
+    r = run("1/0\ndef solve():\n    pass\n", "solve", [spec({}, None)])
+    assert r.fatal_phase == "exec"
+
+    r = run("x = 1\n", "solve", [spec({}, None)])
+    assert r.fatal_phase == "entry_point"

@@ -106,6 +106,61 @@ def test_run_and_submit_auto_save_solution(client):
     assert client.get("/api/problems/two-sum/solution").json()["code"] == wrong
 
 
+def test_submit_records_submission_history(client):
+    client.post("/api/problems", json=PROBLEM)
+
+    # Run does NOT record a submission (LeetCode semantics)
+    client.post("/api/problems/two-sum/run", json={"code": SOLVED_CODE})
+    assert client.get("/api/problems/two-sum/submissions").json()["submissions"] == []
+
+    # Submit records one
+    res = client.post("/api/problems/two-sum/submit", json={"code": SOLVED_CODE})
+    assert res.json()["all_passed"] is True
+    subs = client.get("/api/problems/two-sum/submissions").json()["submissions"]
+    assert len(subs) == 1
+    s = subs[0]
+    assert s["number"] == 1
+    assert s["status"] == "Accepted"
+    assert s["passed"] == 2 and s["total"] == 2
+    assert s["code"] == SOLVED_CODE
+    assert len(s["tests"]) == 2
+    assert s["tests"][0]["label"] == "Example 1"
+
+    # a wrong submit appends, newest first
+    client.post("/api/problems/two-sum/submit",
+                json={"code": "def twoSum(nums, target):\n    return [0, 0]\n"})
+    subs = client.get("/api/problems/two-sum/submissions").json()["submissions"]
+    assert [s["number"] for s in subs] == [2, 1]
+    assert subs[0]["status"] == "Wrong Answer"
+    failed = [t for t in subs[0]["tests"] if t["status"] == "failed"]
+    assert failed and failed[0]["expected"] == [0, 1]
+
+    # clearing empties the history
+    assert client.delete("/api/problems/two-sum/submissions").status_code == 200
+    assert client.get("/api/problems/two-sum/submissions").json()["submissions"] == []
+
+
+def test_compile_error_submit_recorded(client):
+    client.post("/api/problems", json=PROBLEM)
+    client.post("/api/problems/two-sum/submit", json={"code": "def twoSum(:\n"})
+    subs = client.get("/api/problems/two-sum/submissions").json()["submissions"]
+    assert len(subs) == 1
+    assert subs[0]["status"] == "Compile Error"
+    assert subs[0]["fatal"]
+    assert subs[0]["tests"] == []
+    assert subs[0]["passed"] == 0 and subs[0]["total"] == 2
+
+
+def test_notes_endpoint(client):
+    client.post("/api/problems", json=PROBLEM)
+    res = client.put("/api/problems/two-sum/notes", json={"notes": "hash map, O(n)"})
+    assert res.json() == {"notes": "hash map, O(n)"}
+    state = client.get("/api/problems/two-sum").json()["state"]
+    assert state["notes"] == "hash map, O(n)"
+    # notes on a missing problem → 404
+    assert client.put("/api/problems/ghost/notes", json={"notes": "x"}).status_code == 404
+
+
 def test_solution_endpoints(client):
     client.post("/api/problems", json=PROBLEM)
     res = client.get("/api/problems/two-sum/solution")

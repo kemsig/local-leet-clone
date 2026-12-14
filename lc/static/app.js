@@ -212,6 +212,9 @@ async function showProblem(id) {
   const { problem, state } = data;
 
   renderStatement(problem, state);
+  $("#problem-notes").value = state.notes || "";
+  $("#notes-status").textContent = "";
+  fetchSubmissions();
 
   if (!problemEditor) {
     problemEditor = CodeMirror($("#problem-editor"), editorOptions({
@@ -369,6 +372,7 @@ async function doRun(submit) {
       body: JSON.stringify({ code }),
     });
     renderReport(report);
+    if (submit) fetchSubmissions();
     if (report.solved && !currentDetail.state.solved) {
       currentDetail = await api(`/api/problems/${pid}`);
       renderStatement(currentDetail.problem, currentDetail.state);
@@ -378,6 +382,99 @@ async function doRun(submit) {
       `<div class="summary bad">Request failed</div><pre class="traceback">${esc(err.message)}</pre>`;
   } finally {
     btnRun.disabled = btnSubmit.disabled = false;
+  }
+}
+
+/* --------------------- submissions & notes --------------------- */
+
+let subsCache = [];
+
+async function fetchSubmissions() {
+  if (!currentDetail) return;
+  const pid = currentDetail.problem.id;
+  try {
+    const data = await api(`/api/problems/${encodeURIComponent(pid)}/submissions`);
+    if (currentDetail && currentDetail.problem.id === pid) {
+      subsCache = data.submissions;
+      renderSubmissions();
+    }
+  } catch {
+    /* keep whatever is on screen */
+  }
+}
+
+function subStatusClass(status) {
+  if (status === "Accepted") return "solved";
+  if (status.includes("Exceeded")) return "warn";
+  if (status.includes("Error") || status === "Wrong Answer" ||
+      status.includes("serializable")) return "failed";
+  return "";
+}
+
+function renderSubmissions() {
+  const el = $("#subs-list");
+  $("#subs-count").textContent = subsCache.length ? `(${subsCache.length})` : "";
+  $("#btn-clear-subs").style.visibility = subsCache.length ? "" : "hidden";
+  if (!subsCache.length) {
+    el.innerHTML = `<p class="muted">No submissions yet — every Submit is recorded here.</p>`;
+    return;
+  }
+  el.innerHTML = subsCache.map((s) => {
+    const when = new Date(s.created_at).toLocaleString([], {
+      dateStyle: "medium", timeStyle: "short",
+    });
+    let html = `<details class="sub-entry">
+      <summary>
+        <span class="sub-num">#${s.number}</span>
+        <span class="badge ${subStatusClass(s.status)}">${esc(s.status)}</span>
+        <span class="muted">${s.passed}/${s.total} · ${Math.round(s.total_ms)} ms · ${esc(when)}</span>
+      </summary>
+      <div class="sub-body">`;
+    if (s.fatal) html += `<pre class="traceback">${esc(s.fatal)}</pre>`;
+    for (const t of s.tests || []) {
+      const icon = STATUS_ICONS[t.status] || "•";
+      html += `<div class="result-row ${esc(t.status)}">
+        <div class="result-head">
+          <span class="status-icon">${icon}</span>${esc(t.label)}
+          <span class="badge status-${esc(t.status)}">${esc(t.status.replace(/_/g, " "))}</span>
+          ${t.runtime_ms != null ? `<span class="muted">${t.runtime_ms} ms</span>` : ""}
+        </div>`;
+      if (t.status === "failed") {
+        html += `<div class="result-detail">
+          <div><span class="muted">input</span><pre>${esc(fmtJson(t.input))}</pre></div>
+          <div><span class="muted">expected</span><pre>${esc(fmtJson(t.expected))}</pre></div>
+          <div><span class="muted">actual</span><pre>${esc(t.actual_repr != null ? t.actual_repr : fmtJson(t.actual))}</pre></div>
+        </div>`;
+      } else if (t.error) {
+        html += `<div class="result-detail"><pre class="traceback">${esc(t.error)}</pre></div>`;
+      }
+      html += `</div>`;
+    }
+    html += `<div class="muted" style="margin-top:8px">code submitted</div>
+      <pre class="code-block">${esc(s.code)}</pre>
+      </div></details>`;
+    return html;
+  }).join("");
+}
+
+let notesTimer = null;
+
+async function saveNotes() {
+  if (!currentDetail) return;
+  const pid = currentDetail.problem.id;
+  const notes = $("#problem-notes").value;
+  $("#notes-status").textContent = "saving…";
+  try {
+    await api(`/api/problems/${encodeURIComponent(pid)}/notes`, {
+      method: "PUT",
+      body: JSON.stringify({ notes }),
+    });
+    if (currentDetail && currentDetail.problem.id === pid) {
+      currentDetail.state.notes = notes;
+      $("#notes-status").textContent = "saved ✓";
+    }
+  } catch {
+    $("#notes-status").textContent = "save failed";
   }
 }
 
@@ -792,4 +889,28 @@ $("#theme-toggle").onclick = () => {
   applyTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
 };
 syncThemeToggle();
+
+$("#problem-notes").addEventListener("input", () => {
+  $("#notes-status").textContent = "";
+  clearTimeout(notesTimer);
+  notesTimer = setTimeout(saveNotes, 800);
+});
+$("#problem-notes").addEventListener("blur", () => {
+  clearTimeout(notesTimer);
+  if ($("#notes-status").textContent !== "saved ✓") saveNotes();
+});
+$("#btn-clear-subs").onclick = async () => {
+  if (!currentDetail || !subsCache.length) return;
+  if (!confirm(`Clear all ${subsCache.length} submission(s) for '${currentDetail.problem.id}'?`)) return;
+  try {
+    await api(
+      `/api/problems/${encodeURIComponent(currentDetail.problem.id)}/submissions`,
+      { method: "DELETE" }
+    );
+    fetchSubmissions();
+  } catch (err) {
+    alert(`Could not clear submissions: ${err.message}`);
+  }
+};
+
 route();

@@ -390,6 +390,34 @@ def cmd_expect(args: argparse.Namespace) -> int:
     return 1
 
 
+def cmd_submissions(args: argparse.Namespace) -> int:
+    store = Store(_resolve_data_dir(args))
+    if store.get_problem(args.id) is None:
+        print(f"error: no problem with id '{args.id}'", file=sys.stderr)
+        return 1
+    subs = store.list_submissions(args.id)
+    if args.json:
+        print(json.dumps([s.model_dump(mode="json") for s in subs], indent=2))
+        return 0
+    if not subs:
+        print("no submissions yet (Submits in the web app are recorded here)")
+        return 0
+    headers = ("#", "DATE (UTC)", "STATUS", "RESULT", "TIME")
+    table = [
+        (f"#{s.number}", s.created_at[:16].replace("T", " "), s.status,
+         f"{s.passed}/{s.total}", f"{s.total_ms:.0f} ms")
+        for s in subs
+    ]
+    widths = [
+        max(len(headers[i]), *(len(row[i]) for row in table))
+        for i in range(len(headers))
+    ]
+    print("  ".join(h.ljust(widths[i]) for i, h in enumerate(headers)).rstrip())
+    for row in table:
+        print("  ".join(cell.ljust(widths[i]) for i, cell in enumerate(row)).rstrip())
+    return 0
+
+
 def cmd_export(args: argparse.Namespace) -> int:
     store = Store(_resolve_data_dir(args))
     rows = _filter_problems(store, args)
@@ -492,6 +520,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--time", type=float, default=5.0, help="timeout seconds (default 5)")
     p.add_argument("--executor", choices=("subprocess", "docker"), default=None)
     p.set_defaults(func=cmd_expect)
+
+    p = sub.add_parser("submissions", parents=[common],
+                       help="show a problem's submission history (newest first)")
+    p.add_argument("id")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_submissions)
 
     p = sub.add_parser("export", parents=[common], help="export problems as a pack")
     p.add_argument("--out", help="output file (default stdout)")

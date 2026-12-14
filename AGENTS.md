@@ -88,6 +88,7 @@ python -m lc list [--json]               # what's in the library
 python -m lc show <id> --json            # full problem + progress state
 python -m lc solve <id> --code f.py      # run all tests headlessly (no state change)
 python -m lc expect --solution f.py --entry fn --input '{...}'   # print result JSON
+python -m lc submissions <id> [--json]   # past Submits (verdict, code, per-test)
 python -m lc export --out pack.json      # bundle problems (add --include-solutions)
 ```
 

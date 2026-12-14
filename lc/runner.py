@@ -132,6 +132,8 @@ class RunReport:
     total_ms: float = 0.0
     fatal: str | None = None
     fatal_traceback: str | None = None
+    #: "compile" | "exec" | "entry_point" when the solution failed to load
+    fatal_phase: str | None = None
 
     @property
     def all_passed(self) -> bool:
@@ -144,6 +146,7 @@ class RunReport:
             "all_passed": self.all_passed,
             "fatal": self.fatal,
             "fatal_traceback": self.fatal_traceback,
+            "fatal_phase": self.fatal_phase,
         }
 
 
@@ -243,6 +246,7 @@ def run_tests(
             total_ms=total_ms,
             fatal=response.get("error") or "solution failed to load",
             fatal_traceback=response.get("traceback"),
+            fatal_phase=response.get("phase"),
         )
 
     results: list[TestResult] = []
