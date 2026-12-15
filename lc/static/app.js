@@ -16,6 +16,11 @@ function fmtJson(v) {
   try { return JSON.stringify(v, null, 1); } catch { return String(v); }
 }
 
+/** Compact single-line JSON — for example/testcase inputs (LeetCode-ish). */
+function fmtJson1(v) {
+  try { return JSON.stringify(v); } catch { return String(v); }
+}
+
 async function api(path, opts = {}) {
   const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
   let body = null;
@@ -168,6 +173,14 @@ async function showList() {
   }
   populateTagFilter();
   renderList();
+  if (pendingTagFilter) {
+    const sel = $("#filter-tag");
+    if ([...sel.options].some((o) => o.value === pendingTagFilter)) {
+      sel.value = pendingTagFilter;
+      renderList();
+    }
+    pendingTagFilter = null;
+  }
   $("#filter-difficulty").onchange = renderList;
   $("#filter-tag").onchange = renderList;
   $("#filter-status").onchange = renderList;
@@ -404,8 +417,8 @@ function renderDescription(problem) {
       }
       html += `<div class="example-block">
         <div class="example-title">Example ${i + 1}</div>
-        <div class="io-line"><span class="io-label">Input:</span> ${esc(fmtJson(tc.input))}</div>
-        <div class="io-line"><span class="io-label">Output:</span> ${esc(fmtJson(tc.output))}</div>
+        <div class="io-line"><span class="io-label">Input:</span> ${esc(fmtJson1(tc.input))}</div>
+        <div class="io-line"><span class="io-label">Output:</span> ${esc(fmtJson1(tc.output))}</div>
         ${tc.explanation ? `<div class="example-explain">${esc(tc.explanation)}</div>` : ""}
       </div>`;
     });
@@ -450,8 +463,8 @@ function renderTestcases(problem) {
     }
     html += `<div class="testcase-item">
       <div class="tc-label">Example ${i + 1}</div>
-      <div class="io-line"><span class="io-label">input:</span> ${esc(fmtJson(tc.input))}</div>
-      <div class="io-line"><span class="io-label">output:</span> ${esc(fmtJson(tc.output))}</div>
+      <div class="io-line"><span class="io-label">input:</span> ${esc(fmtJson1(tc.input))}</div>
+      <div class="io-line"><span class="io-label">output:</span> ${esc(fmtJson1(tc.output))}</div>
       ${tc.explanation ? `<div class="tc-explain">${esc(tc.explanation)}</div>` : ""}
     </div>`;
   });
@@ -565,7 +578,7 @@ function renderReport(report) {
 
   let html = `<div class="summary ${good ? "good" : "bad"}">${esc(verdict)}` +
     ` <span class="muted">· ${passed} / ${total} passed · ${Math.round(report.total_ms)} ms</span>` +
-    (report.solved ? ` <span class="muted">· marked solved</span>` : "") +
+    (good && report.solved ? ` <span class="muted">· marked solved</span>` : "") +
     `</div><div class="results-list">`;
 
   for (const r of report.results) {
@@ -589,9 +602,9 @@ function renderReport(report) {
         </div>`;
       } else {
         html += `<div class="result-detail">
-          <div><span class="muted">input</span><pre>${esc(fmtJson(r.input))}</pre></div>
-          <div><span class="muted">expected</span><pre>${esc(fmtJson(r.expected))}</pre></div>
-          <div><span class="muted">actual</span><pre>${esc(r.actual_repr != null ? r.actual_repr : fmtJson(r.actual))}</pre></div>
+          <div><span class="muted">input</span><pre>${esc(fmtJson1(r.input))}</pre></div>
+          <div><span class="muted">expected</span><pre>${esc(fmtJson1(r.expected))}</pre></div>
+          <div><span class="muted">actual</span><pre>${esc(r.actual_repr != null ? r.actual_repr : fmtJson1(r.actual))}</pre></div>
         </div>`;
       }
     }
@@ -622,6 +635,7 @@ async function saveSolution() {
       setTimeout(() => { btn.textContent = "Save"; }, 1200);
     }
   } catch (err) {
+    activateConsoleTab("result");
     $("#problem-results").innerHTML =
       `<div class="summary bad">Save failed</div><pre class="traceback">${esc(err.message)}</pre>`;
   }
@@ -677,10 +691,10 @@ async function fetchSubmissions() {
 }
 
 function subStatusClass(status) {
-  if (status === "Accepted") return "solved";
-  if (status.includes("Exceeded")) return "warn";
+  if (status === "Accepted") return "sub-accepted";
+  if (status.includes("Exceeded")) return "sub-warn";
   if (status.includes("Error") || status === "Wrong Answer" ||
-      status.includes("serializable")) return "failed";
+      status.includes("serializable")) return "sub-failed";
   return "";
 }
 
@@ -720,9 +734,9 @@ function renderSubmissions() {
           )}</div>`;
         } else {
           html += `<div class="result-detail">
-            <div><span class="muted">input</span><pre>${esc(fmtJson(t.input))}</pre></div>
-            <div><span class="muted">expected</span><pre>${esc(fmtJson(t.expected))}</pre></div>
-            <div><span class="muted">actual</span><pre>${esc(t.actual_repr != null ? t.actual_repr : fmtJson(t.actual))}</pre></div>
+            <div><span class="muted">input</span><pre>${esc(fmtJson1(t.input))}</pre></div>
+            <div><span class="muted">expected</span><pre>${esc(fmtJson1(t.expected))}</pre></div>
+            <div><span class="muted">actual</span><pre>${esc(t.actual_repr != null ? t.actual_repr : fmtJson1(t.actual))}</pre></div>
           </div>`;
         }
       } else if (t.error) {

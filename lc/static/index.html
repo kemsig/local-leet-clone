@@ -5,11 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>leetcode-local</title>
   <script>
-    // Apply the theme before first paint (no flash). Saved choice wins;
-    // otherwise follow the OS preference (like leetcode.com does).
+    // Apply the theme before first paint (no flash). Priority:
+    // ?theme= URL param (handy for testing, not persisted) > saved choice >
+    // OS preference (like leetcode.com does).
     (function () {
       try {
-        var t = localStorage.getItem("lc-theme");
+        var t = new URLSearchParams(location.search).get("theme");
+        if (t !== "light" && t !== "dark") {
+          t = localStorage.getItem("lc-theme");
+        }
         if (t !== "light" && t !== "dark") {
           t = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
         }
