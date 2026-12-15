@@ -229,7 +229,13 @@
             <div class="sub-detail-topbar">
               <button id="sub-detail-close" class="btn ghost sm" type="button">✕ Close</button>
             </div>
-            <div class="sub-detail-body" id="sub-detail-body"></div>
+            <!-- fixed skeleton: the read-only editor lives in #sub-code, which
+                 is never rebuilt, so the CM instance stays attached -->
+            <div class="sub-detail-body">
+              <div id="sub-detail-meta"></div>
+              <div class="sub-code" id="sub-code"></div>
+              <div class="res-case" id="sub-detail-tests"></div>
+            </div>
           </div>
         </div>
       </div>

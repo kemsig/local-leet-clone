@@ -465,7 +465,6 @@ function renderTestcases(problem) {
 /** Testcase tab: case pills + one labeled box per parameter (LC layout). */
 function renderTestcasePane() {
   const problem = currentDetail.problem;
-  const isClass = problem.kind === "class";
   const tcs = problem.examples || [];
   let html = `<div class="tc-cases" role="tablist" aria-label="Test cases">`;
   tcs.forEach((_, i) => {
@@ -476,7 +475,9 @@ function renderTestcasePane() {
   const tc = tcs[tcCaseIndex];
   if (!tc) {
     html += `<p class="muted" style="margin:0">No example test cases.</p>`;
-  } else if (isClass && isClassInput(tc.input)) {
+  } else if (isClassInput(tc.input)) {
+    // operation-sequence input: class problems and function problems that
+    // take an operations argument both read better as a table
     html += operationsTableHtml(tc.input.operations, tc.input.arguments, tc.output,
       null, null, { cap: 30 });
   } else {
@@ -801,25 +802,27 @@ function renderSubmissions() {
 /* Submission detail — overlay over the right pane (like LC), read-only code. */
 function openSubDetail(s) {
   if (!s) return;
-  let html = `<div class="res-summary">
+  let meta = `<div class="res-summary">
       <span class="res-verdict ${subStatusClassOf(s.status)}">${esc(s.status)}</span>
       <span class="res-runtime muted">${s.passed}/${s.total} passed · ${Math.round(s.total_ms)} ms · ${esc(fmtWhen(s.created_at))}</span>
     </div>`;
-  if (s.fatal) html += `<pre class="traceback" style="margin:12px 16px">${esc(s.fatal)}</pre>`;
-  html += `<div class="sub-code" id="sub-code"></div><div class="res-case">`;
+  if (s.fatal) meta += `<pre class="traceback" style="margin:12px 16px">${esc(s.fatal)}</pre>`;
+  $("#sub-detail-meta").innerHTML = meta;
+
+  let tests = "";
   for (const t of s.tests || []) {
-    html += `<div class="sub-test">
+    tests += `<div class="sub-test">
       <div class="tc-cases" style="padding:0">
         <span class="case-pill active">
           <span class="case-dot ${t.status === "passed" ? "ok" : "bad"}"></span>${esc(t.label)}
         </span>
         <span class="muted" style="font-size:12.5px">${esc(t.status.replace(/_/g, " "))}${t.runtime_ms != null ? ` · ${t.runtime_ms} ms` : ""}</span>
       </div>`;
-    if (t.status !== "passed") html += caseBodyHtml(t) + caseExtrasHtml(t);
-    html += `</div>`;
+    if (t.status !== "passed") tests += caseBodyHtml(t) + caseExtrasHtml(t);
+    tests += `</div>`;
   }
-  html += `</div>`;
-  $("#sub-detail-body").innerHTML = html;
+  $("#sub-detail-tests").innerHTML = tests;
+
   $("#sub-detail").hidden = false;
   if (!subCodeEd) {
     subCodeEd = CodeMirror($("#sub-code"), {
