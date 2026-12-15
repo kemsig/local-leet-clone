@@ -131,8 +131,17 @@
               <div class="editorial-pane" id="editorial-body"></div>
             </div>
             <div class="tabpanel" id="panel-subs" role="tabpanel">
-              <div class="subs-header">
-                <h3>Submissions <span id="subs-count" class="muted"></span></h3>
+              <div class="subs-filters">
+                <select id="subs-filter-status" aria-label="Filter submissions by status">
+                  <option value="">All statuses</option>
+                  <option value="Accepted">Accepted</option>
+                  <option value="Wrong Answer">Wrong Answer</option>
+                  <option value="Runtime Error">Runtime Error</option>
+                  <option value="Time Limit Exceeded">Time Limit Exceeded</option>
+                </select>
+                <select id="subs-filter-lang" aria-label="Language" disabled>
+                  <option>Python3</option>
+                </select>
                 <button id="btn-clear-subs" class="btn ghost sm" type="button"
                         title="Clear submission history for this problem">Clear</button>
               </div>
@@ -158,6 +167,11 @@
             <div class="tabbar">
               <button class="tab active" type="button" tabindex="-1">Code</button>
               <div class="spacer"></div>
+              <button id="btn-reset" class="btn ghost sm" type="button"
+                      title="Reset to template">Reset</button>
+              <button id="btn-save" class="btn ghost sm" type="button"
+                      title="Save solution (Cmd/Ctrl+S)">Save</button>
+              <a id="link-author" class="btn ghost sm" href="#" title="Edit this problem">Edit</a>
               <span class="lang-label">Python 3</span>
             </div>
             <div class="tabpanel active editor-panel" id="problem-editor"></div>
@@ -166,21 +180,11 @@
           <div class="splitter horz" id="splitter-console" role="separator"
                aria-orientation="horizontal" aria-label="Resize console"></div>
 
-          <div class="tabset console-tabset">
+          <div class="tabset console-tabset" id="console-tabset">
             <div class="tabbar" role="tablist" aria-label="Console panels">
               <button class="tab active" data-console="testcase" role="tab">Testcase</button>
               <div class="tab-divider"></div>
               <button class="tab" data-console="result" role="tab">Result</button>
-              <div class="spacer"></div>
-              <div class="console-actions">
-                <button id="btn-reset" class="btn ghost sm" type="button"
-                        title="Reset to template">Reset</button>
-                <button id="btn-save" class="btn ghost sm" type="button"
-                        title="Save solution (Cmd/Ctrl+S)">Save</button>
-                <a id="link-author" class="btn ghost sm" href="#" title="Edit this problem">Edit</a>
-                <button id="btn-run" class="btn sm" type="button">Run</button>
-                <button id="btn-submit" class="btn primary sm" type="button">Submit</button>
-              </div>
             </div>
             <div class="tabpanel active" id="console-testcase" role="tabpanel">
               <div class="testcase-body" id="testcase-body"></div>
@@ -205,6 +209,27 @@
             <div class="tabpanel" id="console-result" role="tabpanel">
               <div id="problem-results"></div>
             </div>
+            <div class="console-actionbar">
+              <button id="btn-console-collapse" class="btn ghost sm" type="button"
+                      aria-expanded="true" title="Collapse console">
+                Console
+                <svg class="collapse-chev" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="m3.5 10 4.5-4.5L12.5 10" fill="none" stroke="currentColor"
+                        stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
+              <div class="spacer"></div>
+              <button id="btn-run" class="btn sm" type="button">Run</button>
+              <button id="btn-submit" class="btn primary sm" type="button">Submit</button>
+            </div>
+          </div>
+
+          <!-- submission detail overlay (opens over the right pane, like LC) -->
+          <div class="sub-detail" id="sub-detail" hidden>
+            <div class="sub-detail-topbar">
+              <button id="sub-detail-close" class="btn ghost sm" type="button">✕ Close</button>
+            </div>
+            <div class="sub-detail-body" id="sub-detail-body"></div>
           </div>
         </div>
       </div>

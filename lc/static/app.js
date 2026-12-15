@@ -92,6 +92,9 @@ const ICON_MOON =
   '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">' +
   '<path d="M13.5 9.7A6 6 0 0 1 6.3 2.5a6 6 0 1 0 7.2 7.2Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
 
+/** read-only CM for the submission-detail overlay (created lazily) */
+let subCodeEd = null;
+
 function currentCmTheme() {
   return document.documentElement.dataset.theme === "light" ? "lc" : "lc-dark";
 }
@@ -109,7 +112,8 @@ function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
   try { localStorage.setItem("lc-theme", theme); } catch { /* private mode */ }
   const cmTheme = theme === "light" ? "lc" : "lc-dark";
-  for (const ed of [problemEditor, authorEditors.template, authorEditors.reference, authorJsonEditor]) {
+  for (const ed of [problemEditor, authorEditors.template, authorEditors.reference,
+                    authorJsonEditor, subCodeEd]) {
     if (ed) ed.setOption("theme", cmTheme);
   }
   syncThemeToggle();
@@ -352,6 +356,7 @@ async function showProblem(id) {
   problemEditor.setValue(code);
   problemEditor.refresh();
   $("#problem-results").innerHTML = "";
+  closeSubDetail();
   activateConsoleTab("testcase");
   fillPreludeNote();
 
@@ -450,25 +455,43 @@ function renderEditorial(problem) {
     `<p class="no-editorial">No editorial for this problem yet.</p>`;
 }
 
+let tcCaseIndex = 0;
+
 function renderTestcases(problem) {
+  tcCaseIndex = 0;
+  renderTestcasePane();
+}
+
+/** Testcase tab: case pills + one labeled box per parameter (LC layout). */
+function renderTestcasePane() {
+  const problem = currentDetail.problem;
   const isClass = problem.kind === "class";
-  let html = "";
-  problem.examples.forEach((tc, i) => {
-    if (isClass && isClassInput(tc.input)) {
-      html += `<div class="testcase-item">
-        <div class="tc-label">Example ${i + 1}</div>
-        ${operationsTableHtml(tc.input.operations, tc.input.arguments, tc.output, null, null, { cap: 30 })}
-      </div>`;
-      return;
-    }
-    html += `<div class="testcase-item">
-      <div class="tc-label">Example ${i + 1}</div>
-      <div class="io-line"><span class="io-label">input:</span> ${esc(fmtJson1(tc.input))}</div>
-      <div class="io-line"><span class="io-label">output:</span> ${esc(fmtJson1(tc.output))}</div>
-      ${tc.explanation ? `<div class="tc-explain">${esc(tc.explanation)}</div>` : ""}
-    </div>`;
+  const tcs = problem.examples || [];
+  let html = `<div class="tc-cases" role="tablist" aria-label="Test cases">`;
+  tcs.forEach((_, i) => {
+    html += `<button class="case-pill${i === tcCaseIndex ? " active" : ""}" data-case="${i}"
+              role="tab" aria-selected="${i === tcCaseIndex}">Case ${i + 1}</button>`;
   });
-  $("#testcase-body").innerHTML = html || `<p class="muted">No example test cases.</p>`;
+  html += `</div><div class="tc-params">`;
+  const tc = tcs[tcCaseIndex];
+  if (!tc) {
+    html += `<p class="muted" style="margin:0">No example test cases.</p>`;
+  } else if (isClass && isClassInput(tc.input)) {
+    html += operationsTableHtml(tc.input.operations, tc.input.arguments, tc.output,
+      null, null, { cap: 30 });
+  } else {
+    for (const [k, v] of Object.entries(tc.input || {})) {
+      html += `<div><div class="param-label">${esc(k)} =</div>
+        <div class="param-box">${esc(fmtJson1(v))}</div></div>`;
+    }
+    if (tc.explanation) html += `<div class="tc-explain">${esc(tc.explanation)}</div>`;
+  }
+  html += `</div>`;
+  const body = $("#testcase-body");
+  body.innerHTML = html;
+  for (const b of body.querySelectorAll(".case-pill")) {
+    b.onclick = () => { tcCaseIndex = Number(b.dataset.case); renderTestcasePane(); };
+  }
 }
 
 /* ---------------------- solve-page tabs & splitters ---------------------- */
@@ -490,6 +513,18 @@ function wireSolveTabs() {
   for (const btn of $$(".tabbar [data-console]")) {
     btn.onclick = () => activateConsoleTab(btn.dataset.console);
   }
+  const collapseBtn = $("#btn-console-collapse");
+  collapseBtn.onclick = () => {
+    const collapsed = $("#console-tabset").classList.toggle("collapsed");
+    collapseBtn.setAttribute("aria-expanded", String(!collapsed));
+    collapseBtn.title = collapsed ? "Expand console" : "Collapse console";
+    if (!collapsed) requestAnimationFrame(() => problemEditor && problemEditor.refresh());
+  };
+  $("#subs-filter-status").onchange = renderSubmissions;
+  $("#sub-detail-close").onclick = closeSubDetail;
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !$("#sub-detail").hidden) closeSubDetail();
+  });
 }
 
 function activateConsoleTab(name) {
@@ -551,10 +586,6 @@ function initSplitters() {
   });
 }
 
-const STATUS_ICONS = {
-  passed: "✓", failed: "✗", error: "!", tle: "⏱", timeout: "⏱", not_serializable: "?",
-};
-
 function verdictOf(report) {
   if (report.fatal) return ["Compile Error", false];
   if (report.all_passed) return ["Accepted", true];
@@ -565,61 +596,93 @@ function verdictOf(report) {
   return ["Finished", false];
 }
 
+let resCaseIndex = 0;
+
+/** One testcase's input / your output (+ expected on failure), LC field style. */
+function caseBodyHtml(t) {
+  if (isClassInput(t.input)) {
+    const ops = t.input.operations || [];
+    const args = t.input.arguments || [];
+    const failed = t.status === "failed";
+    const fi = t.failed_at;
+    let h = `<div>${failed
+      ? (fi != null && fi < ops.length
+          ? `First difference at operation <strong>#${fi}</strong>: <code>${esc(String(ops[fi]))}</code>(${esc(fmtArgs(args[fi]))})`
+          : `Output sequence differs`)
+      : "Operation sequence"}</div>`;
+    h += operationsTableHtml(ops, args, t.expected, t.actual, failed ? fi : null,
+      { showActual: failed });
+    return h;
+  }
+  let h = `<div><div class="param-label">Input</div><div class="param-box">`;
+  for (const [k, v] of Object.entries(t.input || {})) {
+    h += `<div class="box-sub">${esc(k)} =</div><div class="box-val">${esc(fmtJson1(v))}</div>`;
+  }
+  h += `</div></div>`;
+  h += `<div><div class="param-label">Your output</div>
+    <div class="param-box">${esc(t.actual_repr != null ? t.actual_repr : fmtJson1(t.actual))}</div></div>`;
+  if (t.status === "failed") {
+    h += `<div><div class="param-label">Expected output</div>
+      <div class="param-box">${esc(fmtJson1(t.expected))}</div></div>`;
+  }
+  return h;
+}
+
+/** Error / traceback / stdout blocks shared by Result tab and submission detail. */
+function caseExtrasHtml(t) {
+  let h = "";
+  if (t.error) {
+    h += `<div><div class="param-label">Error</div><pre class="traceback">${esc(t.error)}</pre></div>`;
+  } else if (t.traceback && t.status !== "failed") {
+    h += `<pre class="traceback">${esc(t.traceback)}</pre>`;
+  }
+  if (t.stdout) {
+    h += `<div><div class="param-label">stdout</div><pre class="traceback">${esc(t.stdout)}</pre></div>`;
+  }
+  return h;
+}
+
+function verdictClassOf(verdict, good) {
+  if (good) return "ok";
+  if (verdict === "Time Limit Exceeded") return "warn";
+  return "bad";
+}
+
 function renderReport(report) {
   const el = $("#problem-results");
   if (report.fatal) {
-    el.innerHTML = `<div class="summary bad">Compile Error</div>` +
+    el.innerHTML = `<div class="res-summary"><span class="res-verdict bad">Compile Error</span></div>` +
       `<pre class="traceback">${esc(report.fatal_traceback || report.fatal)}</pre>`;
     return;
   }
-  const passed = report.results.filter((r) => r.status === "passed").length;
-  const total = report.results.length;
+  // land on the first failing case, like LC
+  const firstBad = report.results.findIndex((r) => r.status !== "passed");
+  resCaseIndex = firstBad >= 0 ? firstBad : 0;
+  renderReportPane(report);
+}
+
+/** Result tab: verdict summary, case pills with pass/fail dots, field boxes. */
+function renderReportPane(report) {
+  const el = $("#problem-results");
   const [verdict, good] = verdictOf(report);
-
-  let html = `<div class="summary ${good ? "good" : "bad"}">${esc(verdict)}` +
-    ` <span class="muted">· ${passed} / ${total} passed · ${Math.round(report.total_ms)} ms</span>` +
-    (good && report.solved ? ` <span class="muted">· marked solved</span>` : "") +
-    `</div><div class="results-list">`;
-
-  for (const r of report.results) {
-    const icon = STATUS_ICONS[r.status] || "•";
-    html += `<div class="result-row ${esc(r.status)}">
-      <div class="result-head">
-        <span class="status-icon">${icon}</span>${esc(r.label)}
-        <span class="badge status-${esc(r.status)}">${esc(r.status.replace(/_/g, " "))}</span>
-        ${r.runtime_ms != null ? `<span class="muted">${r.runtime_ms} ms</span>` : ""}
-      </div>`;
-    if (r.status === "failed") {
-      if (isClassInput(r.input)) {
-        const ops = r.input.operations || [];
-        const args = r.input.arguments || [];
-        const fi = r.failed_at;
-        html += `<div class="result-detail">
-          <div>${fi != null && fi < ops.length
-            ? `First difference at operation <strong>#${fi}</strong>: <code>${esc(String(ops[fi]))}</code>(${esc(fmtArgs(args[fi]))})`
-            : `Output sequence differs`}</div>
-          ${operationsTableHtml(ops, args, r.expected, r.actual, fi, { showActual: true })}
-        </div>`;
-      } else {
-        html += `<div class="result-detail">
-          <div><span class="muted">input</span><pre>${esc(fmtJson1(r.input))}</pre></div>
-          <div><span class="muted">expected</span><pre>${esc(fmtJson1(r.expected))}</pre></div>
-          <div><span class="muted">actual</span><pre>${esc(r.actual_repr != null ? r.actual_repr : fmtJson1(r.actual))}</pre></div>
-        </div>`;
-      }
-    }
-    if (r.error) {
-      html += `<div class="result-detail"><pre class="traceback">${esc(r.error)}</pre></div>`;
-    }
-    if (r.traceback && r.status !== "failed") {
-      html += `<div class="result-detail"><pre class="traceback">${esc(r.traceback)}</pre></div>`;
-    }
-    if (r.stdout) {
-      html += `<div class="result-detail"><span class="muted">stdout</span><pre>${esc(r.stdout)}</pre></div>`;
-    }
-    html += `</div>`;
+  let html = `<div class="res-summary">
+      <span class="res-verdict ${verdictClassOf(verdict, good)}">${esc(verdict)}</span>
+      <span class="res-runtime muted">Runtime: ${Math.round(report.total_ms)} ms</span>
+    </div>`;
+  html += `<div class="tc-cases" role="tablist" aria-label="Result cases">`;
+  report.results.forEach((r, i) => {
+    html += `<button class="case-pill${i === resCaseIndex ? " active" : ""}" data-case="${i}"
+              role="tab" aria-selected="${i === resCaseIndex}">
+      <span class="case-dot ${r.status === "passed" ? "ok" : "bad"}"></span>Case ${i + 1}</button>`;
+  });
+  html += `</div><div class="res-case">`;
+  const r = report.results[resCaseIndex];
+  if (r) html += caseBodyHtml(r) + caseExtrasHtml(r);
+  html += `</div>`;
+  el.innerHTML = html;
+  for (const b of el.querySelectorAll(".case-pill")) {
+    b.onclick = () => { resCaseIndex = Number(b.dataset.case); renderReportPane(report); };
   }
-  el.innerHTML = html + "</div>";
 }
 
 async function saveSolution() {
@@ -690,65 +753,91 @@ async function fetchSubmissions() {
   }
 }
 
-function subStatusClass(status) {
-  if (status === "Accepted") return "sub-accepted";
-  if (status.includes("Exceeded")) return "sub-warn";
+function subStatusClassOf(status) {
+  if (status === "Accepted") return "ok";
+  if (status.includes("Exceeded")) return "warn";
   if (status.includes("Error") || status === "Wrong Answer" ||
-      status.includes("serializable")) return "sub-failed";
+      status.includes("serializable")) return "bad";
   return "";
 }
 
+function fmtWhen(iso) {
+  return new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+}
+
+/** Submissions tab: LC-style rows (status text, date, language pill, chevron). */
 function renderSubmissions() {
   const el = $("#subs-list");
-  $("#subs-count").textContent = subsCache.length ? `(${subsCache.length})` : "";
   $("#btn-clear-subs").style.visibility = subsCache.length ? "" : "hidden";
-  if (!subsCache.length) {
-    el.innerHTML = `<p class="muted">No submissions yet — every Submit is recorded here.</p>`;
+  const filter = $("#subs-filter-status").value;
+  const rows = subsCache.filter((s) => !filter || s.status === filter);
+  if (!rows.length) {
+    el.innerHTML = `<p class="muted subs-empty">${subsCache.length
+      ? "No submissions match this filter."
+      : "No submissions yet — every Submit is recorded here."}</p>`;
     return;
   }
-  el.innerHTML = subsCache.map((s) => {
-    const when = new Date(s.created_at).toLocaleString([], {
-      dateStyle: "medium", timeStyle: "short",
+  el.innerHTML = rows.map((s) => `
+    <div class="sub-row" data-sub="${s.number}" role="button" tabindex="0">
+      <div class="sub-row-main">
+        <div class="sub-status ${subStatusClassOf(s.status)}">${esc(s.status)}</div>
+        <div class="sub-when muted">${esc(fmtWhen(s.created_at))}</div>
+      </div>
+      <span class="lang-pill">Python3</span>
+      <svg class="sub-chev" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="m6 3.5 4.5 4.5L6 12.5" fill="none" stroke="currentColor" stroke-width="1.6"
+              stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>`).join("");
+  for (const row of el.querySelectorAll(".sub-row")) {
+    const open = () => openSubDetail(subsCache.find((s) => s.number === Number(row.dataset.sub)));
+    row.onclick = open;
+    row.onkeydown = (e) => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }
+    };
+  }
+}
+
+/* Submission detail — overlay over the right pane (like LC), read-only code. */
+function openSubDetail(s) {
+  if (!s) return;
+  let html = `<div class="res-summary">
+      <span class="res-verdict ${subStatusClassOf(s.status)}">${esc(s.status)}</span>
+      <span class="res-runtime muted">${s.passed}/${s.total} passed · ${Math.round(s.total_ms)} ms · ${esc(fmtWhen(s.created_at))}</span>
+    </div>`;
+  if (s.fatal) html += `<pre class="traceback" style="margin:12px 16px">${esc(s.fatal)}</pre>`;
+  html += `<div class="sub-code" id="sub-code"></div><div class="res-case">`;
+  for (const t of s.tests || []) {
+    html += `<div class="sub-test">
+      <div class="tc-cases" style="padding:0">
+        <span class="case-pill active">
+          <span class="case-dot ${t.status === "passed" ? "ok" : "bad"}"></span>${esc(t.label)}
+        </span>
+        <span class="muted" style="font-size:12.5px">${esc(t.status.replace(/_/g, " "))}${t.runtime_ms != null ? ` · ${t.runtime_ms} ms` : ""}</span>
+      </div>`;
+    if (t.status !== "passed") html += caseBodyHtml(t) + caseExtrasHtml(t);
+    html += `</div>`;
+  }
+  html += `</div>`;
+  $("#sub-detail-body").innerHTML = html;
+  $("#sub-detail").hidden = false;
+  if (!subCodeEd) {
+    subCodeEd = CodeMirror($("#sub-code"), {
+      mode: "python",
+      theme: currentCmTheme(),
+      readOnly: true,
+      lineNumbers: false,
+      gutters: [],
+      printMargin: false,
+      extraKeys: {},
     });
-    let html = `<details class="sub-entry">
-      <summary>
-        <span class="sub-num">#${s.number}</span>
-        <span class="badge ${subStatusClass(s.status)}">${esc(s.status)}</span>
-        <span class="muted">${s.passed}/${s.total} · ${Math.round(s.total_ms)} ms · ${esc(when)}</span>
-      </summary>
-      <div class="sub-body">`;
-    if (s.fatal) html += `<pre class="traceback">${esc(s.fatal)}</pre>`;
-    for (const t of s.tests || []) {
-      const icon = STATUS_ICONS[t.status] || "•";
-      html += `<div class="result-row ${esc(t.status)}">
-        <div class="result-head">
-          <span class="status-icon">${icon}</span>${esc(t.label)}
-          <span class="badge status-${esc(t.status)}">${esc(t.status.replace(/_/g, " "))}</span>
-          ${t.runtime_ms != null ? `<span class="muted">${t.runtime_ms} ms</span>` : ""}
-        </div>`;
-      if (t.status === "failed") {
-        if (isClassInput(t.input)) {
-          html += `<div class="result-detail">${operationsTableHtml(
-            t.input.operations || [], t.input.arguments || [],
-            t.expected, t.actual, t.failed_at, { showActual: true, cap: 100 }
-          )}</div>`;
-        } else {
-          html += `<div class="result-detail">
-            <div><span class="muted">input</span><pre>${esc(fmtJson1(t.input))}</pre></div>
-            <div><span class="muted">expected</span><pre>${esc(fmtJson1(t.expected))}</pre></div>
-            <div><span class="muted">actual</span><pre>${esc(t.actual_repr != null ? t.actual_repr : fmtJson1(t.actual))}</pre></div>
-          </div>`;
-        }
-      } else if (t.error) {
-        html += `<div class="result-detail"><pre class="traceback">${esc(t.error)}</pre></div>`;
-      }
-      html += `</div>`;
-    }
-    html += `<div class="muted" style="margin-top:8px">code submitted</div>
-      <pre class="code-block">${esc(s.code)}</pre>
-      </div></details>`;
-    return html;
-  }).join("");
+  }
+  subCodeEd.setValue(s.code);
+  requestAnimationFrame(() => subCodeEd.refresh());
+}
+
+function closeSubDetail() {
+  $("#sub-detail").hidden = true;
 }
 
 let notesTimer = null;
