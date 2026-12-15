@@ -1,0 +1,582 @@
+{
+  "id": "lru-cache",
+  "title": "LRU Cache",
+  "kind": "class",
+  "difficulty": "medium",
+  "tags": [
+    "design",
+    "hash-table",
+    "linked-list",
+    "doubly-linked-list",
+    "cache"
+  ],
+  "statement": "Design a data structure that answers `get` and `put` in **O(1) average time** for a **least recently used (LRU) cache**.\n\nDesign the class:\n\n- `LRUCache(capacity)` \u2014 initializes the cache with a positive integer `capacity`: at most `capacity` key\u2013value pairs are stored at any time. (The parameter defaults to 10000 when omitted \u2014 the performance tests rely on that.)\n- `get(key)` \u2014 returns the value stored under `key`, or `-1` if `key` is not present. A successful `get` marks `key` as **most recently used**.\n- `put(key, value)` \u2014 inserts `key` with `value`, or updates the value if `key` is already stored; either way the key counts as used. If the cache would exceed `capacity`, the **least recently used** key is evicted. Returns nothing.\n\n**Recency.** Every `get` hit or `put` makes its key the most recently used one. When space is needed, the key that has gone unused for the longest time is evicted. A `get` that misses returns `-1` and leaves the cache untouched.\n\nEach call sees only the state produced by previous calls \u2014 you must answer queries online, with no knowledge of future operations.",
+  "constraints": "- `capacity >= 1`; the constructor defaults to `capacity = 10000` when omitted.\n- Keys and values are arbitrary integers; negative values are allowed.\n- Performance tests issue up to 150,000 method calls against a constantly-full cache.\n- Only the Python standard library is guaranteed.\n\nTarget complexity: **O(1) average** per `get` and per `put`, O(capacity) auxiliary space. Scanning the cache to find the least recently used key costs O(capacity) per eviction and exceeds the time limit on the stress tests.",
+  "entry_point": "LRUCache",
+  "template": "class LRUCache:\n\n    def __init__(self, capacity: int = 10000):\n        pass\n\n    def get(self, key: int) -> int:\n        pass\n\n    def put(self, key: int, value: int) -> None:\n        pass\n",
+  "methods": [
+    {
+      "name": "LRUCache",
+      "signature": "LRUCache(capacity: int = 10000)",
+      "description": "Create an LRU cache holding at most `capacity` entries."
+    },
+    {
+      "name": "get",
+      "signature": "get(key: int) -> int",
+      "description": "Return the value stored under `key`, or -1 if absent. A hit marks `key` as most recently used; a miss changes nothing."
+    },
+    {
+      "name": "put",
+      "signature": "put(key: int, value: int) -> None",
+      "description": "Insert or update `key` and mark it most recently used; evict the least recently used key if the cache is at capacity. Returns nothing."
+    }
+  ],
+  "examples": [
+    {
+      "input": {
+        "operations": [
+          "LRUCache",
+          "put",
+          "put",
+          "get",
+          "put",
+          "get",
+          "get"
+        ],
+        "arguments": [
+          [
+            2
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            2,
+            2
+          ],
+          [
+            1
+          ],
+          [
+            3,
+            3
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ]
+        ]
+      },
+      "output": [
+        null,
+        null,
+        null,
+        1,
+        null,
+        -1,
+        3
+      ],
+      "explanation": "The cache holds at most 2 keys. put(1,1) and put(2,2) fill it; get(1) returns 1 and makes 1 the most recently used. put(3,3) needs space, so the least recently used key \u2014 2 \u2014 is evicted. get(2) is therefore -1, and get(3) returns 3."
+    },
+    {
+      "input": {
+        "operations": [
+          "LRUCache",
+          "put",
+          "get",
+          "put",
+          "get",
+          "get"
+        ],
+        "arguments": [
+          [
+            1
+          ],
+          [
+            1,
+            10
+          ],
+          [
+            1
+          ],
+          [
+            2,
+            20
+          ],
+          [
+            1
+          ],
+          [
+            2
+          ]
+        ]
+      },
+      "output": [
+        null,
+        null,
+        10,
+        null,
+        -1,
+        20
+      ],
+      "explanation": "With capacity 1, every insert evicts the previous entry: put(2,20) drops 1=10, so get(1) is -1 while get(2) returns 20."
+    }
+  ],
+  "hidden_tests": [
+    {
+      "input": {
+        "operations": [
+          "LRUCache",
+          "put",
+          "put",
+          "put",
+          "get",
+          "get",
+          "get"
+        ],
+        "arguments": [
+          [
+            2
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            2,
+            2
+          ],
+          [
+            3,
+            3
+          ],
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ]
+        ]
+      },
+      "output": [
+        null,
+        null,
+        null,
+        null,
+        -1,
+        2,
+        3
+      ],
+      "explanation": "Three inserts at capacity 2: the oldest key (1) is evicted."
+    },
+    {
+      "input": {
+        "operations": [
+          "LRUCache",
+          "put",
+          "put",
+          "put",
+          "put",
+          "get",
+          "get",
+          "get"
+        ],
+        "arguments": [
+          [
+            2
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            2,
+            2
+          ],
+          [
+            1,
+            10
+          ],
+          [
+            3,
+            3
+          ],
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ]
+        ]
+      },
+      "output": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        10,
+        -1,
+        3
+      ],
+      "explanation": "put on an existing key updates the value AND refreshes recency \u2014 no eviction. After put(1,10), key 2 becomes the eviction candidate."
+    },
+    {
+      "input": {
+        "operations": [
+          "LRUCache",
+          "put",
+          "put",
+          "get",
+          "put",
+          "get",
+          "get",
+          "get"
+        ],
+        "arguments": [
+          [
+            2
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            2,
+            2
+          ],
+          [
+            99
+          ],
+          [
+            3,
+            3
+          ],
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ]
+        ]
+      },
+      "output": [
+        null,
+        null,
+        null,
+        -1,
+        null,
+        -1,
+        2,
+        3
+      ],
+      "explanation": "A get miss returns -1 and does not disturb the eviction order."
+    },
+    {
+      "input": {
+        "operations": [
+          "LRUCache",
+          "put",
+          "put",
+          "get",
+          "get",
+          "put",
+          "get",
+          "get",
+          "get"
+        ],
+        "arguments": [
+          [
+            2
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            2,
+            2
+          ],
+          [
+            1
+          ],
+          [
+            1
+          ],
+          [
+            3,
+            3
+          ],
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ]
+        ]
+      },
+      "output": [
+        null,
+        null,
+        null,
+        1,
+        1,
+        null,
+        1,
+        -1,
+        3
+      ],
+      "explanation": "Repeated gets keep key 1 alive: put(3,3) evicts 2, not 1. (A FIFO cache that ignores gets would evict 1 here.)"
+    },
+    {
+      "input": {
+        "operations": [
+          "LRUCache",
+          "get",
+          "put",
+          "put",
+          "get",
+          "get"
+        ],
+        "arguments": [
+          [
+            2
+          ],
+          [
+            7
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            1,
+            2
+          ],
+          [
+            1
+          ],
+          [
+            7
+          ]
+        ]
+      },
+      "output": [
+        null,
+        -1,
+        null,
+        null,
+        2,
+        -1
+      ],
+      "explanation": "get on an empty cache is -1; put on an existing key overwrites the value."
+    },
+    {
+      "input": {
+        "operations": [
+          "LRUCache",
+          "put",
+          "put",
+          "put",
+          "put",
+          "get",
+          "get",
+          "get",
+          "get"
+        ],
+        "arguments": [
+          [
+            3
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            2,
+            2
+          ],
+          [
+            3,
+            3
+          ],
+          [
+            4,
+            4
+          ],
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ],
+          [
+            4
+          ]
+        ]
+      },
+      "output": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        -1,
+        2,
+        3,
+        4
+      ],
+      "explanation": "Capacity 3, four inserts: only the two newest keys survive."
+    },
+    {
+      "input": {
+        "operations": [
+          "LRUCache",
+          "put",
+          "put",
+          "get",
+          "get"
+        ],
+        "arguments": [
+          [
+            2
+          ],
+          [
+            -5,
+            1000000000
+          ],
+          [
+            0,
+            -1000000000
+          ],
+          [
+            -5
+          ],
+          [
+            0
+          ]
+        ]
+      },
+      "output": [
+        null,
+        null,
+        null,
+        1000000000,
+        -1000000000
+      ],
+      "explanation": "Negative keys and large-magnitude values are stored as-is."
+    },
+    {
+      "input": {
+        "generator": {
+          "seed": 146146,
+          "phases": [
+            {
+              "method": "put",
+              "count": 40000,
+              "args": [
+                [
+                  0,
+                  200000
+                ],
+                [
+                  0,
+                  1000000000
+                ]
+              ]
+            },
+            {
+              "method": "get",
+              "count": 10000,
+              "args": [
+                [
+                  0,
+                  200000
+                ]
+              ]
+            },
+            {
+              "method": "put",
+              "count": 40000,
+              "args": [
+                [
+                  0,
+                  200000
+                ],
+                [
+                  0,
+                  1000000000
+                ]
+              ]
+            },
+            {
+              "method": "get",
+              "count": 10000,
+              "args": [
+                [
+                  0,
+                  200000
+                ]
+              ]
+            },
+            {
+              "method": "put",
+              "count": 40000,
+              "args": [
+                [
+                  0,
+                  200000
+                ],
+                [
+                  0,
+                  1000000000
+                ]
+              ]
+            },
+            {
+              "method": "get",
+              "count": 10000,
+              "args": [
+                [
+                  0,
+                  200000
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      "output": null,
+      "explanation": "Performance test (no expected output): 120,000 puts and 30,000 gets over a 200,000-key space with the default capacity \u2014 the cache is always full, so nearly every put evicts. An O(capacity) eviction scan times out; O(1) list+map bookkeeping finishes comfortably."
+    }
+  ],
+  "hints": [
+    "Which two standard structures, combined, give you O(1) lookup *and* O(1) removal of an arbitrary element?",
+    "A hash map from key to node gives O(1) lookup. A doubly linked list lets you unlink and relink any node in O(1) \u2014 and one end of the list is always the least recently used entry. Sentinel head/tail nodes remove every edge-case branch.",
+    "On a get hit or an existing-key put: unlink the node and push it to the front (most recently used). On a put that overflows capacity: unlink the node at the back (least recently used) and delete its map entry first."
+  ],
+  "editorial": "**Invariant.** The hash map and the linked list stay in sync: every cached key has exactly one node, and the list is ordered *most recently used \u2192 least recently used*. Sentinel `head`/`tail` nodes mean the front and back are always valid positions \u2014 no empty-list special cases.\n\n**Operations.**\n- `get(key)`: map lookup \u2014 O(1). Miss: return -1, done. Hit: unlink the node (O(1): it knows its neighbors) and push it right after `head`.\n- `put(key, value)`: key present \u2192 update the node's value, unlink, push to front. New key \u2192 if the cache is full, unlink the node just before `tail` (the LRU entry) and delete its map entry; then create the node, add it to the map, and push it to the front.\n\nEvery step is a constant number of pointer updates or dict operations, so both methods are O(1) with O(capacity) space.\n\n**Why recency updates matter.** A FIFO cache (evict in insertion order, ignore gets) passes the first examples but fails as soon as a `get` should save an entry \u2014 `put(1)`, `put(2)`, `get(1)`, `put(3)` must evict 2, not 1. Hidden tests pin this down.\n\n**Why the stress test matters.** The natural naive implementation keeps a timestamp per key and scans the whole cache for the minimum on eviction \u2014 O(capacity) per eviction. With a constantly-full cache and 80,000 operations that is on the order of 10^8 Python-level steps and times out; the linked-list version does the same work in O(1) per operation.\n\n**Alternative.** `collections.OrderedDict` gives you the same machinery for free: `move_to_end(key)` on every use, `popitem(last=False)` to evict. The hand-rolled list makes the pointer surgery explicit \u2014 which is the point of the exercise.",
+  "reference_solution": "class _Node:\n    __slots__ = (\"key\", \"value\", \"prev\", \"next\")\n\n    def __init__(self, key: int = 0, value: int = 0):\n        self.key = key\n        self.value = value\n        self.prev = None\n        self.next = None\n\n\nclass LRUCache:\n    \"\"\"LRU cache: hash map + doubly linked list with sentinel nodes.\n\n    The list runs MRU (just after _head) -> LRU (just before _tail);\n    every cached key has exactly one node. get/put are O(1).\n    \"\"\"\n\n    def __init__(self, capacity: int = 10000):\n        self.capacity = capacity\n        self._map: dict = {}\n        self._head = _Node()  # sentinel: _head.next is the MRU node\n        self._tail = _Node()  # sentinel: _tail.prev is the LRU node\n        self._head.next = self._tail\n        self._tail.prev = self._head\n\n    def _unlink(self, node: _Node) -> None:\n        node.prev.next = node.next\n        node.next.prev = node.prev\n\n    def _push_front(self, node: _Node) -> None:\n        node.prev = self._head\n        node.next = self._head.next\n        self._head.next.prev = node\n        self._head.next = node\n\n    def get(self, key: int) -> int:\n        node = self._map.get(key)\n        if node is None:\n            return -1\n        self._unlink(node)\n        self._push_front(node)\n        return node.value\n\n    def put(self, key: int, value: int) -> None:\n        node = self._map.get(key)\n        if node is not None:\n            node.value = value\n            self._unlink(node)\n            self._push_front(node)\n            return\n        if len(self._map) >= self.capacity:\n            lru = self._tail.prev\n            self._unlink(lru)\n            del self._map[lru.key]\n        node = _Node(key, value)\n        self._map[key] = node\n        self._push_front(node)",
+  "limits": {
+    "time_seconds": 5.0,
+    "memory_mb": null
+  }
+}
