@@ -33,10 +33,6 @@ async function api(path, opts = {}) {
   return body;
 }
 
-function difficultyBadge(diff) {
-  return `<span class="badge difficulty-${esc(diff)}">${esc(diff)}</span>`;
-}
-
 function fmtArgs(args) {
   return (Array.isArray(args) ? args : [])
     .map((x) => { try { return JSON.stringify(x); } catch { return String(x); } })
@@ -83,8 +79,16 @@ function operationsTableHtml(ops, args, expected, actual, failedAt, opts = {}) {
 
 /* ------------------------------ theme ------------------------------ */
 
+const ICON_SUN =
+  '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">' +
+  '<circle cx="8" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="1.5"/>' +
+  '<path d="M8 1.2v1.6M8 13.2v1.6M1.2 8h1.6M13.2 8h1.6M3.2 3.2l1.1 1.1M11.7 11.7l1.1 1.1M12.8 3.2l-1.1 1.1M4.3 11.7l-1.1 1.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
+const ICON_MOON =
+  '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">' +
+  '<path d="M13.5 9.7A6 6 0 0 1 6.3 2.5a6 6 0 1 0 7.2 7.2Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+
 function currentCmTheme() {
-  return document.documentElement.dataset.theme === "light" ? "default" : "material-darker";
+  return document.documentElement.dataset.theme === "light" ? "lc" : "lc-dark";
 }
 
 /** CodeMirror options for the current theme; `extra` merges over the base. */
@@ -99,7 +103,7 @@ function editorOptions(extra = {}) {
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
   try { localStorage.setItem("lc-theme", theme); } catch { /* private mode */ }
-  const cmTheme = theme === "light" ? "default" : "material-darker";
+  const cmTheme = theme === "light" ? "lc" : "lc-dark";
   for (const ed of [problemEditor, authorEditors.template, authorEditors.reference, authorJsonEditor]) {
     if (ed) ed.setOption("theme", cmTheme);
   }
@@ -110,7 +114,7 @@ function syncThemeToggle() {
   const btn = $("#theme-toggle");
   if (!btn) return;
   const light = document.documentElement.dataset.theme === "light";
-  btn.textContent = light ? "☾" : "☀";
+  btn.innerHTML = light ? ICON_MOON : ICON_SUN;
   btn.title = light ? "Switch to dark mode" : "Switch to light mode";
 }
 
@@ -168,24 +172,36 @@ async function showList() {
   $("#filter-tag").onchange = renderList;
   $("#filter-status").onchange = renderList;
   $("#filter-search").oninput = renderList;
+  for (const th of $$("#problem-table th.sortable")) {
+    th.onclick = () => {
+      const key = th.dataset.sort;
+      if (listSort.key === key) listSort.dir *= -1;
+      else listSort = { key, dir: 1 };
+      renderList();
+    };
+  }
 }
 
 function populateTagFilter() {
   const sel = $("#filter-tag");
   const current = sel.value;
   const tags = [...new Set(listCache.flatMap((p) => p.tags))].sort();
-  sel.innerHTML = '<option value="">all tags</option>' +
+  sel.innerHTML = '<option value="">Tags</option>' +
     tags.map((t) => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
   if (tags.includes(current)) sel.value = current;
 }
 
-function statusBadge(state) {
-  if (state.solved) return '<span class="badge solved">solved</span>';
-  if (state.attempts > 0) {
-    return `<span class="badge attempted">${state.attempts} attempt${state.attempts === 1 ? "" : "s"}</span>`;
-  }
-  return '<span class="badge">new</span>';
-}
+let listSort = { key: null, dir: 1 }; // null = library order (by id)
+
+const DIFF_ORDER = { easy: 0, medium: 1, hard: 2 };
+
+function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+
+const SOLVED_CHECK =
+  '<svg class="solved-check" width="16" height="16" viewBox="0 0 16 16" aria-label="solved">' +
+  '<circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.5"/>' +
+  '<path d="m4.8 8.2 2.1 2.1 4.3-4.6" fill="none" stroke="currentColor" ' +
+  'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 function renderList() {
   const diff = $("#filter-difficulty").value;
@@ -193,7 +209,10 @@ function renderList() {
   const status = $("#filter-status").value;
   const q = $("#filter-search").value.trim().toLowerCase();
 
-  const rows = listCache.filter((p) => {
+  // stable problem numbers: position in the full library (id order)
+  const numById = new Map(listCache.map((p, i) => [p.id, i + 1]));
+
+  let rows = listCache.filter((p) => {
     if (diff && p.difficulty !== diff) return false;
     if (tag && !p.tags.includes(tag)) return false;
     if (status === "solved" && !p.state.solved) return false;
@@ -204,20 +223,40 @@ function renderList() {
     return true;
   });
 
+  if (listSort.key === "title") {
+    rows = [...rows].sort((a, b) => a.title.localeCompare(b.title) * listSort.dir);
+  } else if (listSort.key === "difficulty") {
+    rows = [...rows].sort(
+      (a, b) => (DIFF_ORDER[a.difficulty] - DIFF_ORDER[b.difficulty]) * listSort.dir
+    );
+  }
+
   $("#problem-rows").innerHTML = rows.map((p) => `
     <tr data-id="${esc(p.id)}">
-      <td class="id">${esc(p.id)}</td>
-      <td>${esc(p.title)}</td>
-      <td>${difficultyBadge(p.difficulty)}</td>
-      <td>${statusBadge(p.state)}</td>
-      <td>${p.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join("")}</td>
+      <td class="col-status">${p.state.solved ? SOLVED_CHECK : ""}</td>
+      <td class="col-title"><span class="q-title"><span class="q-num">${numById.get(p.id)}.</span> ${esc(p.title)}</span></td>
+      <td class="col-difficulty"><span class="diff diff-${esc(p.difficulty)}">${cap(p.difficulty)}</span></td>
+      <td class="col-tags">${p.tags.map((t) => `<span class="tag" data-tag="${esc(t)}">${esc(t)}</span>`).join("")}</td>
     </tr>`).join("");
 
   $$("#problem-rows tr").forEach((tr) => {
-    tr.onclick = () => { location.hash = `#/problem/${encodeURIComponent(tr.dataset.id)}`; };
+    tr.onclick = (e) => {
+      const tagEl = e.target.closest(".tag");
+      if (tagEl) {
+        $("#filter-tag").value = tagEl.dataset.tag;
+        renderList();
+        return;
+      }
+      location.hash = `#/problem/${encodeURIComponent(tr.dataset.id)}`;
+    };
   });
 
-  $("#list-count").textContent = `${rows.length} / ${listCache.length} problems`;
+  for (const th of $$("#problem-table th.sortable")) {
+    const caret = $(".caret", th);
+    caret.textContent = th.dataset.sort === listSort.key ? (listSort.dir > 0 ? "▲" : "▼") : "";
+  }
+
+  $("#list-count").textContent = `${rows.length} / ${listCache.length}`;
   $("#list-empty").hidden = listCache.length > 0;
   $("#problem-table").style.display = rows.length ? "" : "none";
 }
@@ -255,7 +294,18 @@ async function showProblem(id) {
   currentDetail = data;
   const { problem, state } = data;
 
-  renderStatement(problem, state);
+  // stable problem number = position in library order (list loaded on demand)
+  if (!listCache.length) {
+    try { listCache = (await api("/api/problems")).problems; } catch { /* no numbering */ }
+  }
+  const num = listCache.findIndex((p) => p.id === problem.id) + 1;
+
+  wireSolveTabs();
+  initSplitters();
+  renderProblemHead(problem, num);
+  renderDescription(problem);
+  renderEditorial(problem);
+  renderTestcases(problem);
   $("#problem-notes").value = state.notes || "";
   $("#notes-status").textContent = "";
   fetchSubmissions();
@@ -289,6 +339,7 @@ async function showProblem(id) {
   problemEditor.setValue(code);
   problemEditor.refresh();
   $("#problem-results").innerHTML = "";
+  activateConsoleTab("testcase");
   fillPreludeNote();
 
   $("#btn-run").onclick = () => doRun(false);
@@ -302,87 +353,219 @@ async function showProblem(id) {
   $("#link-author").href = `#/author/${encodeURIComponent(problem.id)}`;
 }
 
-function renderStatement(problem, state) {
+function renderProblemHead(problem, num) {
+  $("#problem-title").innerHTML =
+    (num > 0 ? `<span class="muted" style="font-weight:500">${num}.</span> ` : "") +
+    esc(problem.title);
+  $("#problem-pills").innerHTML =
+    `<span class="pill-difficulty diff-${esc(problem.difficulty)}">${cap(problem.difficulty)}</span>` +
+    (problem.kind === "class" ? `<span class="badge">class · design</span>` : "");
+  $("#problem-tags").innerHTML = problem.tags
+    .map((t) => `<span class="tag" data-tag="${esc(t)}">${esc(t)}</span>`)
+    .join("");
+  for (const el of $$("#problem-tags .tag")) {
+    el.onclick = () => { pendingTagFilter = el.dataset.tag; location.hash = "#/"; };
+  }
+}
+
+let pendingTagFilter = null;
+
+function renderDescription(problem) {
+  $("#problem-statement").innerHTML = marked.parse(problem.statement || "");
+
   const isClass = problem.kind === "class";
-  let html = `<h2>${esc(problem.title)}</h2>`;
-  html += `<div class="badges">${difficultyBadge(problem.difficulty)}` +
-    (isClass ? `<span class="badge">class · design</span>` : "") +
-    problem.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join("") + `</div>`;
-  html += `<div class="statement-md">${marked.parse(problem.statement || "")}</div>`;
+  let html = "";
 
   if (isClass && problem.methods && problem.methods.length) {
-    html += `<h3>Interface</h3><div class="class-specs">`;
+    html += `<div class="section-label">Interface</div><div class="class-specs">`;
     for (const m of problem.methods) {
       html += `<div class="method-row"><code>${esc(m.signature || m.name)}</code>` +
-        (m.description ? `<div class="muted method-desc">${esc(m.description)}</div>` : "") +
+        (m.description ? `<div class="method-desc">${esc(m.description)}</div>` : "") +
         `</div>`;
     }
     html += `</div>`;
   }
 
   if (problem.constraints) {
-    html += `<h3>Constraints</h3><pre class="constraints">${esc(problem.constraints)}</pre>`;
+    html += `<div class="section-label">Constraints</div>` +
+      `<div class="constraints-block">${esc(problem.constraints)}</div>`;
   }
 
-  html += `<h3>Examples</h3>`;
-  if (!problem.examples.length) {
-    html += `<p class="muted">No example test cases.</p>`;
+  if (problem.examples.length) {
+    html += `<div class="section-label">Examples</div>`;
+    problem.examples.forEach((tc, i) => {
+      if (isClass && isClassInput(tc.input)) {
+        html += `<div class="example-block">
+          <div class="example-title">Example ${i + 1}</div>
+          ${operationsTableHtml(tc.input.operations, tc.input.arguments, tc.output, null, null, { cap: 30 })}
+          ${tc.explanation ? `<div class="example-explain">${esc(tc.explanation)}</div>` : ""}
+        </div>`;
+        return;
+      }
+      html += `<div class="example-block">
+        <div class="example-title">Example ${i + 1}</div>
+        <div class="io-line"><span class="io-label">Input:</span> ${esc(fmtJson(tc.input))}</div>
+        <div class="io-line"><span class="io-label">Output:</span> ${esc(fmtJson(tc.output))}</div>
+        ${tc.explanation ? `<div class="example-explain">${esc(tc.explanation)}</div>` : ""}
+      </div>`;
+    });
   }
+
+  if (problem.hints.length) {
+    html += `<details class="hints"><summary>Hints (${problem.hints.length})</summary><ul>` +
+      problem.hints.map((h) => `<li>${esc(h)}</li>`).join("") + `</ul></details>`;
+  }
+
+  html += `<details id="prelude-note" class="prelude-note" hidden>
+    <summary>Pre-imported in the execution environment</summary>
+    <pre id="prelude-code"></pre>
+  </details>`;
+
+  $("#problem-sections").innerHTML = html;
+}
+
+function renderEditorial(problem) {
+  let html = "";
+  if (problem.editorial) {
+    html += `<div class="statement-md">${marked.parse(problem.editorial)}</div>`;
+  }
+  if (problem.reference_solution) {
+    html += `<h3>Reference solution</h3>` +
+      `<pre class="code-block">${esc(problem.reference_solution)}</pre>`;
+  }
+  $("#editorial-body").innerHTML = html ||
+    `<p class="no-editorial">No editorial for this problem yet.</p>`;
+}
+
+function renderTestcases(problem) {
+  const isClass = problem.kind === "class";
+  let html = "";
   problem.examples.forEach((tc, i) => {
     if (isClass && isClassInput(tc.input)) {
-      html += `<div class="example-card">
-        <div><strong>Example ${i + 1}</strong>${tc.explanation ? ` — <span class="muted">${esc(tc.explanation)}</span>` : ""}</div>
+      html += `<div class="testcase-item">
+        <div class="tc-label">Example ${i + 1}</div>
         ${operationsTableHtml(tc.input.operations, tc.input.arguments, tc.output, null, null, { cap: 30 })}
       </div>`;
       return;
     }
-    html += `<div class="example-card">
-      <div><span class="muted">Input:</span> <code>${esc(fmtJson(tc.input))}</code></div>
-      <div><span class="muted">Output:</span> <code>${esc(fmtJson(tc.output))}</code></div>
-      ${tc.explanation ? `<div class="muted">${esc(tc.explanation)}</div>` : ""}
+    html += `<div class="testcase-item">
+      <div class="tc-label">Example ${i + 1}</div>
+      <div class="io-line"><span class="io-label">input:</span> ${esc(fmtJson(tc.input))}</div>
+      <div class="io-line"><span class="io-label">output:</span> ${esc(fmtJson(tc.output))}</div>
+      ${tc.explanation ? `<div class="tc-explain">${esc(tc.explanation)}</div>` : ""}
     </div>`;
   });
+  $("#testcase-body").innerHTML = html || `<p class="muted">No example test cases.</p>`;
+}
 
-  if (problem.hints.length) {
-    html += `<details><summary>Hints (${problem.hints.length})</summary><ul>` +
-      problem.hints.map((h) => `<li>${esc(h)}</li>`).join("") + `</ul></details>`;
+/* ---------------------- solve-page tabs & splitters ---------------------- */
+
+let solveTabsWired = false;
+
+function wireSolveTabs() {
+  if (solveTabsWired) return;
+  solveTabsWired = true;
+  for (const btn of $$(".tabbar [data-panel]")) {
+    btn.onclick = () => {
+      for (const b of $$(".tabbar [data-panel]")) b.classList.toggle("active", b === btn);
+      for (const p of $$("#solve-left .tabpanel")) {
+        p.classList.toggle("active", p.id === `panel-${btn.dataset.panel}`);
+      }
+      if (btn.dataset.panel === "notes") $("#problem-notes").focus();
+    };
+  }
+  for (const btn of $$(".tabbar [data-console]")) {
+    btn.onclick = () => activateConsoleTab(btn.dataset.console);
+  }
+}
+
+function activateConsoleTab(name) {
+  for (const b of $$(".tabbar [data-console]")) {
+    b.classList.toggle("active", b.dataset.console === name);
+  }
+  $("#console-testcase").classList.toggle("active", name === "testcase");
+  $("#console-result").classList.toggle("active", name === "result");
+}
+
+function initSplitters() {
+  if (initSplitters.done) return;
+  initSplitters.done = true;
+  const layout = $("#solve-layout");
+  const left = $("#solve-left");
+  const right = $("#solve-right");
+  const editorTabset = $(".editor-tabset");
+  const wide = () => matchMedia("(min-width: 921px)").matches;
+
+  try {
+    const l = parseFloat(localStorage.getItem("lc-split-left"));
+    if (l > 0) left.style.setProperty("--split-left", `${l}px`);
+    const t = parseFloat(localStorage.getItem("lc-split-top"));
+    if (t > 0) editorTabset.style.setProperty("--split-top", `${t}px`);
+  } catch { /* private mode */ }
+
+  function makeDrag(handle, onMove) {
+    handle.addEventListener("pointerdown", (e) => {
+      if (!wide()) return;
+      e.preventDefault();
+      handle.setPointerCapture(e.pointerId);
+      handle.classList.add("dragging");
+      const move = (ev) => onMove(ev);
+      const up = () => {
+        handle.removeEventListener("pointermove", move);
+        handle.removeEventListener("pointerup", up);
+        handle.removeEventListener("pointercancel", up);
+        handle.classList.remove("dragging");
+        if (problemEditor) problemEditor.refresh();
+      };
+      handle.addEventListener("pointermove", move);
+      handle.addEventListener("pointerup", up);
+      handle.addEventListener("pointercancel", up);
+    });
   }
 
-  if (state.solved) {
-    if (problem.editorial) {
-      html += `<details><summary>Editorial</summary>` +
-        `<div class="statement-md">${marked.parse(problem.editorial)}</div></details>`;
-    }
-    if (problem.reference_solution) {
-      html += `<details><summary>Reference solution</summary>` +
-        `<pre class="code-block">${esc(problem.reference_solution)}</pre></details>`;
-    }
-  } else {
-    html += `<p class="muted locked">Editorial &amp; reference solution unlock after solving.</p>`;
-  }
+  makeDrag($("#splitter-main"), (e) => {
+    const rect = layout.getBoundingClientRect();
+    const w = Math.min(Math.max(e.clientX - rect.left, 300), rect.width - 320);
+    left.style.setProperty("--split-left", `${w}px`);
+    try { localStorage.setItem("lc-split-left", String(Math.round(w))); } catch { /* ignore */ }
+  });
 
-  $("#problem-statement").innerHTML = html;
+  makeDrag($("#splitter-console"), (e) => {
+    const rect = right.getBoundingClientRect();
+    const h = Math.min(Math.max(e.clientY - rect.top, 160), rect.height - 140);
+    editorTabset.style.setProperty("--split-top", `${h}px`);
+    try { localStorage.setItem("lc-split-top", String(Math.round(h))); } catch { /* ignore */ }
+  });
 }
 
 const STATUS_ICONS = {
   passed: "✓", failed: "✗", error: "!", tle: "⏱", timeout: "⏱", not_serializable: "?",
 };
 
+function verdictOf(report) {
+  if (report.fatal) return ["Compile Error", false];
+  if (report.all_passed) return ["Accepted", true];
+  const sts = report.results.map((r) => r.status);
+  if (sts.some((s) => s === "tle" || s === "timeout")) return ["Time Limit Exceeded", false];
+  if (sts.some((s) => s === "error" || s === "not_serializable")) return ["Runtime Error", false];
+  if (sts.some((s) => s === "failed")) return ["Wrong Answer", false];
+  return ["Finished", false];
+}
+
 function renderReport(report) {
   const el = $("#problem-results");
   if (report.fatal) {
-    el.innerHTML = `<div class="summary bad">Fatal error</div>` +
+    el.innerHTML = `<div class="summary bad">Compile Error</div>` +
       `<pre class="traceback">${esc(report.fatal_traceback || report.fatal)}</pre>`;
     return;
   }
   const passed = report.results.filter((r) => r.status === "passed").length;
   const total = report.results.length;
-  const accepted = report.all_passed;
+  const [verdict, good] = verdictOf(report);
 
-  let html = `<div class="summary ${accepted ? "good" : "bad"}">` +
-    (accepted ? "Accepted ✓" : `${passed} / ${total} passed`) +
-    ` <span class="muted">· ${Math.round(report.total_ms)} ms</span>` +
-    (accepted && report.solved ? ` <span class="muted">· marked solved</span>` : "") +
+  let html = `<div class="summary ${good ? "good" : "bad"}">${esc(verdict)}` +
+    ` <span class="muted">· ${passed} / ${total} passed · ${Math.round(report.total_ms)} ms</span>` +
+    (report.solved ? ` <span class="muted">· marked solved</span>` : "") +
     `</div><div class="results-list">`;
 
   for (const r of report.results) {
@@ -450,6 +633,7 @@ async function doRun(submit) {
   const btnSubmit = $("#btn-submit");
   const code = problemEditor.getValue();
   btnRun.disabled = btnSubmit.disabled = true;
+  activateConsoleTab("result");
   $("#problem-results").innerHTML =
     `<div class="running">Running ${submit ? "all tests (examples + hidden)" : "examples"}…</div>`;
   try {
@@ -462,7 +646,9 @@ async function doRun(submit) {
     if (submit) fetchSubmissions();
     if (report.solved && !currentDetail.state.solved) {
       currentDetail = await api(`/api/problems/${pid}`);
-      renderStatement(currentDetail.problem, currentDetail.state);
+      renderProblemHead(currentDetail.problem, listCache.findIndex((p) => p.id === currentDetail.problem.id) + 1);
+      renderDescription(currentDetail.problem);
+      renderEditorial(currentDetail.problem);
     }
   } catch (err) {
     $("#problem-results").innerHTML =

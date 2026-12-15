@@ -5,110 +5,203 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>leetcode-local</title>
   <script>
-    // Apply the saved theme before first paint (no flash of the wrong theme).
+    // Apply the theme before first paint (no flash). Saved choice wins;
+    // otherwise follow the OS preference (like leetcode.com does).
     (function () {
       try {
         var t = localStorage.getItem("lc-theme");
-        if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
-      } catch (e) { /* storage unavailable */ }
+        if (t !== "light" && t !== "dark") {
+          t = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+        }
+        document.documentElement.dataset.theme = t;
+      } catch (e) { /* storage unavailable — CSS falls back to dark */ }
     })();
   </script>
   <link rel="stylesheet" href="vendor/codemirror.min.css">
-  <link rel="stylesheet" href="vendor/material-darker.min.css">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <header>
-    <a class="brand" href="#/">leetcode<span>-local</span></a>
+    <a class="brand" href="#/" aria-label="leetcode-local home">
+      <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+        <rect width="24" height="24" rx="6" fill="#ffa116"/>
+        <path d="M9.6 7.4 5.9 12l3.7 4.6M14.4 7.4 18.1 12l-3.7 4.6"
+              stroke="#fff" stroke-width="1.9" fill="none"
+              stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      leetcode<span class="brand-suffix">-local</span>
+    </a>
     <nav>
       <a href="#/">Problems</a>
-      <a href="#/author/new">New problem</a>
+      <a href="#/author/new">New</a>
     </nav>
-    <button id="theme-toggle" class="btn ghost theme-toggle" type="button"
-            aria-label="Toggle color theme" title="Toggle light/dark">☀</button>
+    <button id="theme-toggle" class="theme-toggle" type="button"
+            aria-label="Toggle color theme" title="Toggle light/dark"></button>
   </header>
 
   <main>
     <!-- Problem list -->
     <section id="view-list" class="view">
-      <div class="toolbar">
-        <select id="filter-difficulty">
-          <option value="">all difficulties</option>
-          <option value="easy">easy</option>
-          <option value="medium">medium</option>
-          <option value="hard">hard</option>
-        </select>
-        <select id="filter-tag">
-          <option value="">all tags</option>
-        </select>
-        <select id="filter-status">
-          <option value="">all statuses</option>
-          <option value="unsolved">unsolved</option>
-          <option value="solved">solved</option>
-          <option value="attempted">attempted</option>
-        </select>
-        <input id="filter-search" type="search" placeholder="search id / title / tag…">
-        <span id="list-count" class="muted"></span>
+      <div class="list-container">
+        <div class="list-head">
+          <h1>Problems</h1>
+          <span id="list-count" class="list-count"></span>
+        </div>
+        <div class="toolbar">
+          <span class="search-pill">
+            <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.7"/>
+              <path d="m11 11 3.2 3.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+            </svg>
+            <input id="filter-search" type="search" placeholder="Search questions"
+                   aria-label="Search problems">
+          </span>
+          <span class="select-wrap">
+            <select id="filter-difficulty" aria-label="Filter by difficulty">
+              <option value="">Difficulty</option>
+              <option value="easy">Easy</option>
+              <option value="medium">Medium</option>
+              <option value="hard">Hard</option>
+            </select>
+          </span>
+          <span class="select-wrap">
+            <select id="filter-tag" aria-label="Filter by tag">
+              <option value="">Tags</option>
+            </select>
+          </span>
+          <span class="select-wrap">
+            <select id="filter-status" aria-label="Filter by status">
+              <option value="">Status</option>
+              <option value="unsolved">Unsolved</option>
+              <option value="solved">Solved</option>
+              <option value="attempted">Attempted</option>
+            </select>
+          </span>
+        </div>
+        <table id="problem-table">
+          <thead>
+            <tr>
+              <th class="col-status" title=""></th>
+              <th class="sortable" data-sort="title">Title<span class="caret"></span></th>
+              <th class="col-difficulty sortable" data-sort="difficulty">Difficulty<span class="caret"></span></th>
+              <th class="col-tags">Tags</th>
+            </tr>
+          </thead>
+          <tbody id="problem-rows"></tbody>
+        </table>
+        <p id="list-empty" class="empty-note" hidden>
+          No problems yet. Import a pack with
+          <code>lc import examples/two-sum.json</code> or
+          <a href="#/author/new">create one</a>.
+        </p>
       </div>
-      <table id="problem-table">
-        <thead>
-          <tr><th>id</th><th>title</th><th>difficulty</th><th>status</th><th>tags</th></tr>
-        </thead>
-        <tbody id="problem-rows"></tbody>
-      </table>
-      <p id="list-empty" class="muted empty-note" hidden>
-        No problems yet. Import a pack with
-        <code>lc import examples/two-sum.json</code> or
-        <a href="#/author/new">create one</a>.
-      </p>
     </section>
 
     <!-- Problem solving -->
     <section id="view-problem" class="view">
-      <div class="problem-layout">
-        <div class="left-column">
-          <div id="problem-statement" class="pane"></div>
-          <div class="pane notes-pane">
-            <h3>Notes</h3>
-            <textarea id="problem-notes" rows="5" spellcheck="false"
-                      placeholder="Approach, complexity, links, things to remember…"></textarea>
-            <div class="notes-bar"><span id="notes-status" class="muted"></span></div>
+      <div class="solve-layout" id="solve-layout">
+        <!-- left: description / editorial / submissions / notes -->
+        <div class="solve-left" id="solve-left">
+          <div class="tabset">
+            <div class="tabbar" role="tablist" aria-label="Problem panels">
+              <button class="tab active" data-panel="desc" role="tab">Description</button>
+              <div class="tab-divider"></div>
+              <button class="tab" data-panel="editorial" role="tab">Editorial</button>
+              <div class="tab-divider"></div>
+              <button class="tab" data-panel="subs" role="tab">Submissions</button>
+              <div class="tab-divider"></div>
+              <button class="tab" data-panel="notes" role="tab">Notes</button>
+            </div>
+            <div class="tabpanel active" id="panel-desc" role="tabpanel">
+              <div class="panel-body">
+                <div class="problem-head">
+                  <h1 id="problem-title"></h1>
+                  <div class="head-pills" id="problem-pills"></div>
+                </div>
+                <div class="tag-row" id="problem-tags"></div>
+                <div id="problem-statement" class="statement-md"></div>
+                <div id="problem-sections"></div>
+              </div>
+            </div>
+            <div class="tabpanel" id="panel-editorial" role="tabpanel">
+              <div class="editorial-pane" id="editorial-body"></div>
+            </div>
+            <div class="tabpanel" id="panel-subs" role="tabpanel">
+              <div class="subs-header">
+                <h3>Submissions <span id="subs-count" class="muted"></span></h3>
+                <button id="btn-clear-subs" class="btn ghost sm" type="button"
+                        title="Clear submission history for this problem">Clear</button>
+              </div>
+              <div id="subs-list"></div>
+            </div>
+            <div class="tabpanel" id="panel-notes" role="tabpanel">
+              <div class="notes-pane">
+                <h3>Notes</h3>
+                <textarea id="problem-notes" spellcheck="false"
+                          placeholder="Approach, complexity, links, things to remember…"></textarea>
+                <div class="notes-bar"><span id="notes-status"></span></div>
+              </div>
+            </div>
           </div>
         </div>
-        <div class="pane editor-pane">
-          <div class="editor-toolbar">
-            <button id="btn-run" class="btn">Run</button>
-            <button id="btn-submit" class="btn primary">Submit</button>
-            <button id="btn-save" class="btn" title="Save solution (Cmd/Ctrl+S)">Save</button>
-            <button id="btn-reset" class="btn ghost">Reset to template</button>
-            <span class="spacer"></span>
-            <a id="link-author" class="btn ghost" href="#">Edit problem</a>
-          </div>
-          <div id="problem-editor"></div>
-          <details id="prelude-note" class="prelude-note" hidden>
-            <summary>Pre-imported in the execution environment</summary>
-            <pre class="code-block" id="prelude-code"></pre>
-          </details>
-          <div id="problem-results"></div>
-          <details id="adhoc-panel" class="adhoc-panel" hidden>
-            <summary>Try custom operations</summary>
-            <p class="muted json-hint">
-              An operation sequence to execute (constructor first). Outputs are
-              captured per call — nothing is recorded.
-            </p>
-            <textarea id="adhoc-input" rows="6" spellcheck="false"></textarea>
-            <div class="editor-toolbar" style="margin-top:8px">
-              <button id="btn-adhoc" class="btn" type="button">Execute</button>
-              <span id="adhoc-status" class="muted"></span>
+
+        <div class="splitter vert" id="splitter-main" role="separator"
+             aria-orientation="vertical" aria-label="Resize panels"></div>
+
+        <!-- right: editor over console -->
+        <div class="solve-right" id="solve-right">
+          <div class="tabset editor-tabset">
+            <div class="tabbar">
+              <button class="tab active" type="button" tabindex="-1">Code</button>
+              <div class="spacer"></div>
+              <span class="lang-label">Python 3</span>
             </div>
-            <div id="adhoc-output"></div>
-          </details>
-          <div class="subs-header">
-            <h3>Submissions <span id="subs-count" class="muted"></span></h3>
-            <button id="btn-clear-subs" class="btn ghost" type="button"
-                    title="Clear submission history for this problem">Clear</button>
+            <div class="tabpanel active editor-panel" id="problem-editor"></div>
           </div>
-          <div id="subs-list"></div>
+
+          <div class="splitter horz" id="splitter-console" role="separator"
+               aria-orientation="horizontal" aria-label="Resize console"></div>
+
+          <div class="tabset console-tabset">
+            <div class="tabbar" role="tablist" aria-label="Console panels">
+              <button class="tab active" data-console="testcase" role="tab">Testcase</button>
+              <div class="tab-divider"></div>
+              <button class="tab" data-console="result" role="tab">Result</button>
+              <div class="spacer"></div>
+              <div class="console-actions">
+                <button id="btn-reset" class="btn ghost sm" type="button"
+                        title="Reset to template">Reset</button>
+                <button id="btn-save" class="btn ghost sm" type="button"
+                        title="Save solution (Cmd/Ctrl+S)">Save</button>
+                <a id="link-author" class="btn ghost sm" href="#" title="Edit this problem">Edit</a>
+                <button id="btn-run" class="btn sm" type="button">Run</button>
+                <button id="btn-submit" class="btn primary sm" type="button">Submit</button>
+              </div>
+            </div>
+            <div class="tabpanel active" id="console-testcase" role="tabpanel">
+              <div class="testcase-body" id="testcase-body"></div>
+              <div class="testcase-body" style="padding-top:0">
+                <details id="adhoc-panel" class="adhoc-panel" hidden>
+                  <summary class="muted" style="cursor:pointer;font-size:12.5px">
+                    Try custom operations
+                  </summary>
+                  <p class="tc-hint" style="margin-top:8px">
+                    An operation sequence to execute (constructor first). Outputs are
+                    captured per call — nothing is recorded.
+                  </p>
+                  <textarea id="adhoc-input" spellcheck="false"></textarea>
+                  <div class="adhoc-bar">
+                    <button id="btn-adhoc" class="btn sm" type="button">Execute</button>
+                    <span id="adhoc-status" class="muted"></span>
+                  </div>
+                  <div id="adhoc-output"></div>
+                </details>
+              </div>
+            </div>
+            <div class="tabpanel" id="console-result" role="tabpanel">
+              <div id="problem-results"></div>
+            </div>
+          </div>
         </div>
       </div>
     </section>

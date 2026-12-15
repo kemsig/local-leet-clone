@@ -5,6 +5,9 @@ write solutions in a browser editor, run them against test cases, track
 progress — no network, no accounts, no build step. Built for doing problems on
 a flight, and for authoring problems with an AI agent (see `AGENTS.md`).
 
+> This is an independent project. It is not affiliated with, endorsed by, or
+> sponsored by LeetCode.
+
 ## Quick start
 
 ```bash
@@ -127,9 +130,13 @@ The web UI also has a full authoring form with Validate / Verify buttons.
 
 ## Vendored assets
 
-- CodeMirror 5.65.16 (MIT) — editor
+- CodeMirror 5.65.16 (MIT, see `lc/static/vendor/codemirror.LICENSE`) — editor
 - marked 12.0.2 (MIT) — markdown rendering
 
 ## Out of scope (by design)
 
 Accounts, contests, leaderboards, network features, multi-user support.
+
+## License
+
+MIT — see `LICENSE`.
